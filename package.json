@@ -1,0 +1,26 @@
+{
+  "name": "ryno-cricket-backend",
+  "version": "1.0.0",
+  "description": "Official Real-Time Backend & Database for RYNO Cricket Platform",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "keywords": [
+    "ryno",
+    "cricket",
+    "live-scoring",
+    "spectator-broadcast",
+    "realtime"
+  ],
+  "author": "RYNO Cricket",
+  "license": "MIT",
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "pg": "^8.13.1",
+    "ws": "^8.18.0"
+  }
+}
