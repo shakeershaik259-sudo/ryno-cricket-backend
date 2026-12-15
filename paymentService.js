@@ -75,21 +75,23 @@ function calculateServerOrderTotals(items, promoCode) {
   };
 }
 
-function buildUpiPaymentUri({ upiId, merchantName, orderId, amountInr, note }) {
+function buildUpiPaymentUri({ upiId, merchantName, orderId, amountInr, note, merchantCode }) {
   const cleanUpi = normalizeUpiId(upiId);
   const cleanName = String(merchantName || 'Innings Cricket Store').trim().slice(0, 50);
   const cleanOrderId = String(orderId || `ORD${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '');
   const amount = Math.max(1, Number(amountInr) || 0).toFixed(2);
   const cleanNote = String(note || `Order ${cleanOrderId}`).trim().slice(0, 60);
+  const cleanMc = String(merchantCode || process.env.SHOP_MERCHANT_CODE || '').trim();
 
-  const params = new URLSearchParams({
+  const paramObj = {
     pa: cleanUpi,
     pn: cleanName,
-    tr: cleanOrderId,
+    ...(cleanMc ? { mc: cleanMc, tr: cleanOrderId } : {}),
     tn: cleanNote,
     am: amount,
     cu: 'INR',
-  });
+  };
+  const params = new URLSearchParams(paramObj);
   return `upi://pay?${params.toString()}`;
 }
 
@@ -178,28 +180,28 @@ function getAdminSecret() {
   );
 }
 
-function createAdminToken(phone, playerId) {
-  const digits = normalizePhoneDigits(phone);
-  if (!isAdminPhone(digits)) return null;
-  const payload = Buffer.from(
-    JSON.stringify({
-      phone: digits,
-      playerId: playerId || `p_${digits}`,
-      exp: Date.now() + 30 * 24 * 60 * 60 * 1000,
-    }),
-    'utf8'
-  ).toString('base64url');
-  const sig = crypto.createHmac('sha256', getAdminSecret()).update(payload).digest('base64url');
+function getUserTokenSecret() {
+  return String(
+    process.env.USER_TOKEN_SECRET ||
+      process.env.OTP_HMAC_SECRET ||
+      process.env.ADMIN_TOKEN_SECRET ||
+      'innings-user-dev-secret'
+  );
+}
+
+function signHmacToken(payloadObj, secret) {
+  const payload = Buffer.from(JSON.stringify(payloadObj), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
   return `${payload}.${sig}`;
 }
 
-function verifyAdminToken(token) {
+function verifyHmacToken(token, secret) {
   const raw = String(token || '').trim();
   const parts = raw.split('.');
   if (parts.length !== 2) return null;
   const [payloadB64, sigB64] = parts;
   const expectedSig = crypto
-    .createHmac('sha256', getAdminSecret())
+    .createHmac('sha256', secret)
     .update(payloadB64)
     .digest('base64url');
   const a = Buffer.from(expectedSig, 'utf8');
@@ -208,11 +210,50 @@ function verifyAdminToken(token) {
   try {
     const decoded = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
     if (!decoded?.phone || Date.now() > Number(decoded.exp || 0)) return null;
-    if (!isAdminPhone(decoded.phone)) return null;
     return decoded;
   } catch {
     return null;
   }
+}
+
+function createAdminToken(phone, playerId) {
+  const digits = normalizePhoneDigits(phone);
+  if (!isAdminPhone(digits)) return null;
+  return signHmacToken(
+    {
+      phone: digits,
+      playerId: playerId || `p_${digits}`,
+      role: 'admin',
+      exp: Date.now() + 30 * 24 * 60 * 60 * 1000,
+    },
+    getAdminSecret()
+  );
+}
+
+function verifyAdminToken(token) {
+  const decoded = verifyHmacToken(token, getAdminSecret());
+  if (!decoded || !isAdminPhone(decoded.phone)) return null;
+  return decoded;
+}
+
+function createUserToken(phone, playerId) {
+  const digits = normalizePhoneDigits(phone);
+  if (digits.length < 10) return null;
+  return signHmacToken(
+    {
+      phone: digits,
+      playerId: playerId || `p_${digits}`,
+      role: isAdminPhone(digits) ? 'admin' : 'player',
+      exp: Date.now() + 30 * 24 * 60 * 60 * 1000,
+    },
+    getUserTokenSecret()
+  );
+}
+
+function verifyUserToken(token) {
+  const decoded = verifyHmacToken(token, getUserTokenSecret());
+  if (!decoded || !decoded.playerId) return null;
+  return decoded;
 }
 
 module.exports = {
@@ -227,4 +268,6 @@ module.exports = {
   isAdminPhone,
   createAdminToken,
   verifyAdminToken,
+  createUserToken,
+  verifyUserToken,
 };

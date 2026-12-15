@@ -17,6 +17,9 @@ try {
 const db = require('./db');
 const smsService = require('./smsService');
 const paymentService = require('./paymentService');
+const jerseyTeamResolver = require('./jerseyTeamResolver');
+const jerseyAiService = require('./jerseyAiService');
+const jerseyStorageService = require('./jerseyStorageService');
 
 const PORT = process.env.PORT || 5001;
 
@@ -233,24 +236,29 @@ if (express) {
     if (existingUser) {
       const isAdmin = paymentService.isAdminPhone(existingUser.phone || fullPhone);
       const adminToken = isAdmin ? paymentService.createAdminToken(existingUser.phone || fullPhone, existingUser.id) : undefined;
+      const userToken = paymentService.createUserToken(existingUser.phone || fullPhone, existingUser.id);
       return res.json({
         success: true,
         isNewUser: false,
         playerId: existingUser.id,
         user: { ...existingUser, isAdmin },
+        ...(userToken ? { userToken } : {}),
         ...(adminToken ? { adminToken } : {}),
       });
     }
 
+    const generatedId = db.createPlayerIdFromPhone(fullPhone);
     const isAdmin = paymentService.isAdminPhone(fullPhone);
-    const adminToken = isAdmin ? paymentService.createAdminToken(fullPhone, db.createPlayerIdFromPhone(fullPhone)) : undefined;
+    const adminToken = isAdmin ? paymentService.createAdminToken(fullPhone, generatedId) : undefined;
+    const userToken = paymentService.createUserToken(fullPhone, generatedId);
     return res.json({
       success: true,
       isNewUser: true,
       phone: smsService.normalizeLocalPhone(phone),
       countryCode: cleanCode,
-      generatedId: db.createPlayerIdFromPhone(fullPhone),
+      generatedId,
       isAdmin,
+      ...(userToken ? { userToken } : {}),
       ...(adminToken ? { adminToken } : {}),
     });
   });
@@ -291,10 +299,12 @@ if (express) {
 
     const isAdmin = paymentService.isAdminPhone(localPhone);
     const adminToken = isAdmin ? paymentService.createAdminToken(localPhone, user.id) : undefined;
+    const userToken = paymentService.createUserToken(localPhone, user.id);
     return res.json({
       success: true,
       playerId: user.id,
       user: { ...user, isAdmin },
+      ...(userToken ? { userToken } : {}),
       ...(adminToken ? { adminToken } : {}),
     });
   });
@@ -311,7 +321,13 @@ if (express) {
     if (!user) return res.status(404).json({ success: false, error: 'Player not found' });
     const stats = db.getPlayerStatsById(req.params.id);
     const isAdmin = paymentService.isAdminPhone(user.phone || '');
-    return res.json({ success: true, player: { ...user, isAdmin }, stats });
+    const userToken = user.phone ? paymentService.createUserToken(user.phone, user.id) : undefined;
+    return res.json({
+      success: true,
+      player: { ...user, isAdmin },
+      stats,
+      ...(userToken ? { userToken } : {}),
+    });
   });
 
   app.post('/api/players/:id/preferences', (req, res) => {
@@ -813,7 +829,7 @@ if (express) {
   });
 
   app.post('/api/shop/payments/verify', (req, res) => {
-    const { orderId, razorpayOrderId, razorpayPaymentId, razorpaySignature, utrNumber } = req.body || {};
+    const { orderId, razorpayOrderId, razorpayPaymentId, razorpaySignature, utrNumber, skipUtr } = req.body || {};
     if (!orderId) {
       return res.status(400).json({ success: false, error: 'orderId is required.' });
     }
@@ -840,18 +856,20 @@ if (express) {
       transactionId = razorpayPaymentId;
       gatewayOrderId = razorpayOrderId || session.gatewayOrderId;
     } else if (session.gateway === 'UPI_DIRECT') {
-      const utrCheck = paymentService.validateUpiUtr(utrNumber);
-      if (!utrCheck.valid) {
-        return res.status(400).json({ success: false, error: utrCheck.error });
-      }
-      if (db.hasShopUtrBeenUsed(utrCheck.cleaned)) {
-        return res.status(409).json({
-          success: false,
-          error: 'This UPI Reference / UTR number has already been submitted for another order.',
-        });
-      }
       paymentStatus = 'PENDING_UTR_VERIFICATION';
-      transactionId = utrCheck.cleaned;
+      if (utrNumber || !skipUtr) {
+        const utrCheck = paymentService.validateUpiUtr(utrNumber);
+        if (!utrCheck.valid) {
+          return res.status(400).json({ success: false, error: utrCheck.error });
+        }
+        if (db.hasShopUtrBeenUsed(utrCheck.cleaned)) {
+          return res.status(409).json({
+            success: false,
+            error: 'This UPI Reference / UTR number has already been submitted for another order.',
+          });
+        }
+        transactionId = utrCheck.cleaned;
+      }
     }
 
     const saved = db.saveShopOrder({
@@ -876,7 +894,79 @@ if (express) {
       shipping: session.shipping,
     });
     db.deletePaymentSession(orderId);
+    notifyAdminUsersPush({
+      title: `New Shop Order · ${saved.id}`,
+      body: `₹${saved.totalInr} (${saved.paymentMethod}) from ${saved.shipping?.fullName || 'Customer'}`,
+      channelId: 'shop',
+      data: { type: 'shop', orderId: saved.id },
+    });
     return res.json({ success: true, order: saved });
+  });
+
+  function sendExpoPushNotifications(messages) {
+    if (!Array.isArray(messages) || messages.length === 0 || typeof fetch !== 'function') return;
+    const valid = messages.filter(
+      (m) => typeof m?.to === 'string' && m.to.startsWith('ExponentPushToken')
+    );
+    if (valid.length === 0) return;
+
+    void fetch('https://exp.host/--/api/v2/push/send', {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Accept-encoding': 'gzip, deflate',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(valid.slice(0, 100)),
+    }).catch(() => {});
+  }
+
+  function notifyUserPush(userId, payload) {
+    if (!userId) return;
+    const record = db.getPushToken(userId);
+    if (!record?.token) return;
+    sendExpoPushNotifications([
+      {
+        to: record.token,
+        sound: 'default',
+        title: payload.title,
+        body: payload.body,
+        channelId: payload.channelId || 'default',
+        data: payload.data || {},
+      },
+    ]);
+  }
+
+  function notifyAdminUsersPush(payload) {
+    const entries = db.getAllPushTokens();
+    const messages = [];
+    for (const entry of entries) {
+      const userObj = db.getUser(entry.userId);
+      const phone = userObj?.phone || userObj?.phoneNumber || '';
+      if (phone && paymentService.isAdminPhone(phone)) {
+        messages.push({
+          to: entry.token,
+          sound: 'default',
+          title: payload.title,
+          body: payload.body,
+          channelId: payload.channelId || 'shop',
+          data: payload.data || {},
+        });
+      }
+    }
+    sendExpoPushNotifications(messages);
+  }
+
+  app.post('/api/notifications/register-token', (req, res) => {
+    const { userId, token, platform } = req.body || {};
+    const saved = db.savePushToken(userId, token, platform);
+    if (!saved) {
+      return res.status(400).json({
+        success: false,
+        error: 'Valid userId and ExponentPushToken are required.',
+      });
+    }
+    return res.json({ success: true, registration: saved });
   });
 
   function requireShopAdmin(req, res) {
@@ -923,6 +1013,12 @@ if (express) {
     if (!saved) {
       return res.status(400).json({ success: false, error: 'Valid order payload required' });
     }
+    notifyAdminUsersPush({
+      title: `New Shop Order · ${saved.id}`,
+      body: `₹${saved.totalInr} (${saved.paymentMethod}) from ${saved.shipping?.fullName || 'Customer'}`,
+      channelId: 'shop',
+      data: { type: 'shop', orderId: saved.id },
+    });
     return res.json({ success: true, order: saved });
   });
 
@@ -930,6 +1026,12 @@ if (express) {
     if (!requireShopAdmin(req, res)) return;
     const updated = db.confirmShopOrderPayment(req.params.id, req.body?.transactionId);
     if (!updated) return res.status(404).json({ success: false, error: 'Order not found' });
+    notifyUserPush(updated.userId, {
+      title: `Payment Confirmed · ${updated.id}`,
+      body: `₹${updated.totalInr} payment verified. Your cricket gear is being prepared!`,
+      channelId: 'shop',
+      data: { type: 'shop', orderId: updated.id },
+    });
     return res.json({ success: true, order: updated });
   });
 
@@ -937,6 +1039,12 @@ if (express) {
     if (!requireShopAdmin(req, res)) return;
     const updated = db.advanceShopOrderStatus(req.params.id);
     if (!updated) return res.status(404).json({ success: false, error: 'Order not found' });
+    notifyUserPush(updated.userId, {
+      title: `Order ${updated.status} · ${updated.id}`,
+      body: `Your Cricket Shop order is now ${updated.status}.`,
+      channelId: 'shop',
+      data: { type: 'shop', orderId: updated.id },
+    });
     return res.json({ success: true, order: updated });
   });
 
@@ -985,6 +1093,15 @@ if (express) {
         error: 'This date and time slot is already booked.',
       });
     }
+    const groundListing = db.getGroundListings().find((g) => g.id === result.booking.groundId);
+    if (groundListing?.ownerUserId && groundListing.ownerUserId !== result.booking.bookedByUserId) {
+      notifyUserPush(groundListing.ownerUserId, {
+        title: `New Ground Booking · ${result.booking.groundName}`,
+        body: `${result.booking.bookedByName} booked ${result.booking.date} (${result.booking.slotLabel})`,
+        channelId: 'shop',
+        data: { type: 'ground', groundId: result.booking.groundId },
+      });
+    }
     return res.json({ success: true, booking: result.booking });
   });
 
@@ -992,6 +1109,156 @@ if (express) {
     const updated = db.cancelGroundBooking(req.params.id);
     if (!updated) return res.status(404).json({ success: false, error: 'Booking not found' });
     return res.json({ success: true, booking: updated });
+  });
+
+  // 14b. AI CRICKET JERSEY STUDIO
+  function requireJerseyUser(req, res) {
+    const authHeader = String(req.headers.authorization || '');
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const userSession = paymentService.verifyUserToken(token) || paymentService.verifyAdminToken(token);
+    if (!userSession?.playerId) {
+      res.status(401).json({
+        success: false,
+        error: 'Authentication required to generate or access private jersey designs.',
+      });
+      return null;
+    }
+    return userSession;
+  }
+
+  app.get('/api/jersey-studio/teams', (req, res) => {
+    const q = String(req.query.q || '').trim();
+    const teams = jerseyTeamResolver.searchCricketTeams(q, 20);
+    return res.json({ success: true, count: teams.length, teams });
+  });
+
+  app.post('/api/jersey-studio/resolve-team', (req, res) => {
+    const { query, userSavedTeams } = req.body || {};
+    const resolution = jerseyTeamResolver.resolveCricketTeam(query, userSavedTeams);
+    return res.json({ success: true, ...resolution });
+  });
+
+  app.get('/api/jersey-studio/quota', (req, res) => {
+    const session = requireJerseyUser(req, res);
+    if (!session) return;
+    const cfg = jerseyAiService.getAiConfig();
+    const usage = db.getJerseyDailyUsage(session.playerId);
+    return res.json({
+      success: true,
+      aiConfigured: cfg.isConfigured,
+      provider: cfg.provider,
+      modelIdentifier: cfg.modelIdentifier,
+      usedToday: usage.count,
+      dailyLimit: cfg.dailyQuota,
+      remainingToday: Math.max(0, cfg.dailyQuota - usage.count),
+    });
+  });
+
+  app.post('/api/jersey-studio/upload-asset', async (req, res) => {
+    const session = requireJerseyUser(req, res);
+    if (!session) return;
+    const { designId, assetKind, dataUrl } = req.body || {};
+    const uploaded = await jerseyStorageService.uploadJerseyAsset({
+      userId: session.playerId,
+      designId,
+      assetKind,
+      dataUrl,
+    });
+    if (!uploaded.success) {
+      return res.status(400).json({ success: false, error: uploaded.error });
+    }
+    return res.json(uploaded);
+  });
+
+  app.get('/api/jersey-studio/assets/:userId/:fileName', (req, res) => {
+    const filePath = jerseyStorageService.resolveLocalAssetPath(
+      req.params.userId,
+      req.params.fileName
+    );
+    if (!filePath) return res.status(404).end();
+    return res.sendFile(filePath);
+  });
+
+  app.post('/api/jersey-studio/generate', async (req, res) => {
+    const session = requireJerseyUser(req, res);
+    if (!session) return;
+    const { designId, ...input } = req.body || {};
+    const result = await jerseyAiService.generateJerseyArtwork({
+      userId: session.playerId,
+      designId,
+      input,
+      db,
+    });
+    if (!result.success) {
+      return res.status(result.statusCode || 500).json(result);
+    }
+    return res.json(result);
+  });
+
+  app.get('/api/jersey-studio/designs', (req, res) => {
+    const session = requireJerseyUser(req, res);
+    if (!session) return;
+    const designs = db.getJerseyDesignsForUser(session.playerId);
+    return res.json({ success: true, count: designs.length, designs });
+  });
+
+  app.post('/api/jersey-studio/designs', (req, res) => {
+    const session = requireJerseyUser(req, res);
+    if (!session) return;
+    const payload = req.body?.design || req.body || {};
+    if (!payload.id || !payload.teamName) {
+      return res.status(400).json({ success: false, error: 'Design id and teamName are required.' });
+    }
+    const existing = db.getJerseyDesignById(payload.id);
+    if (existing && existing.userId !== session.playerId) {
+      return res.status(403).json({ success: false, error: 'You cannot overwrite another player design.' });
+    }
+    const saved = db.saveJerseyDesign({
+      ...payload,
+      userId: session.playerId,
+    });
+    return res.json({ success: true, design: saved });
+  });
+
+  app.patch('/api/jersey-studio/designs/:id', (req, res) => {
+    const session = requireJerseyUser(req, res);
+    if (!session) return;
+    const existing = db.getJerseyDesignById(req.params.id);
+    if (!existing) {
+      return res.status(404).json({ success: false, error: 'Design not found.' });
+    }
+    if (existing.userId !== session.playerId) {
+      return res.status(403).json({ success: false, error: 'Unauthorized to modify this design.' });
+    }
+    const updates = req.body?.updates || req.body || {};
+    const saved = db.saveJerseyDesign({
+      ...existing,
+      ...updates,
+      id: existing.id,
+      userId: session.playerId,
+    });
+    return res.json({ success: true, design: saved });
+  });
+
+  app.delete('/api/jersey-studio/designs/:id', async (req, res) => {
+    const session = requireJerseyUser(req, res);
+    if (!session) return;
+    const existing = db.getJerseyDesignById(req.params.id);
+    if (!existing) {
+      return res.status(404).json({ success: false, error: 'Design not found.' });
+    }
+    if (existing.userId !== session.playerId) {
+      return res.status(403).json({ success: false, error: 'Unauthorized to delete this design.' });
+    }
+    db.deleteJerseyDesign(req.params.id, session.playerId);
+    await jerseyStorageService.deleteUserDesignAssets(session.playerId, [
+      existing.frontPreviewUrl,
+      existing.backPreviewUrl,
+      existing.teamLogoUrl,
+      existing.sponsorLogoUrl,
+      existing.referenceImageUrl,
+    ]);
+    return res.json({ success: true, deletedId: req.params.id });
   });
 
   // 15. CRICKET RULES & APP SUPPORT CHATBOT ASSISTANT

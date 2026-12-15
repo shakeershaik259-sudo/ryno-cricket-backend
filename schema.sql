@@ -274,3 +274,58 @@ ALTER TABLE innings_teams DISABLE ROW LEVEL SECURITY;
 ALTER TABLE innings_grounds DISABLE ROW LEVEL SECURITY;
 ALTER TABLE innings_handovers DISABLE ROW LEVEL SECURITY;
 ALTER TABLE innings_chat_messages DISABLE ROW LEVEL SECURITY;
+
+-- 12. AI CRICKET JERSEY STUDIO DESIGNS & QUOTAS
+CREATE TABLE IF NOT EXISTS jersey_designs (
+    id VARCHAR(80) PRIMARY KEY,
+    user_id VARCHAR(64) NOT NULL,
+    team_id VARCHAR(64) NULL,
+    team_name VARCHAR(140) NOT NULL,
+    league_name VARCHAR(120) NULL,
+    design_name VARCHAR(160) NOT NULL,
+    primary_colour VARCHAR(20) NOT NULL DEFAULT '#0B1B36',
+    secondary_colour VARCHAR(20) NOT NULL DEFAULT '#1E3A8A',
+    accent_colour VARCHAR(20) NOT NULL DEFAULT '#D6A23A',
+    jersey_type VARCHAR(40) NOT NULL DEFAULT 'SHORT_SLEEVE',
+    collar_type VARCHAR(40) NOT NULL DEFAULT 'ROUND_NECK',
+    sleeve_type VARCHAR(40) NOT NULL DEFAULT 'SHORT',
+    pattern_type VARCHAR(40) NOT NULL DEFAULT 'MODERN',
+    player_name VARCHAR(60) NOT NULL DEFAULT '',
+    player_number VARCHAR(10) NOT NULL DEFAULT '',
+    team_logo_url TEXT NULL,
+    sponsor_logo_url TEXT NULL,
+    front_preview_url TEXT NULL,
+    back_preview_url TEXT NULL,
+    generation_prompt TEXT NULL,
+    model_identifier VARCHAR(120) NOT NULL DEFAULT 'black-forest-labs/FLUX.1-schnell',
+    is_favourite BOOLEAN NOT NULL DEFAULT FALSE,
+    extra_metadata JSONB DEFAULT '{}'::jsonb,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_jersey_designs_user_updated ON jersey_designs(user_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_jersey_designs_user_fav ON jersey_designs(user_id, is_favourite);
+CREATE INDEX IF NOT EXISTS idx_jersey_designs_team ON jersey_designs(team_id);
+
+CREATE TABLE IF NOT EXISTS jersey_generation_usage (
+    user_id VARCHAR(64) NOT NULL,
+    usage_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    generation_count INTEGER NOT NULL DEFAULT 0,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, usage_date)
+);
+
+-- Enforce strict Row Level Security on private jersey designs & quotas
+ALTER TABLE jersey_designs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE jersey_generation_usage ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS jersey_designs_owner_policy ON jersey_designs;
+CREATE POLICY jersey_designs_owner_policy ON jersey_designs
+    USING (user_id = current_setting('request.jwt.claim.sub', true))
+    WITH CHECK (user_id = current_setting('request.jwt.claim.sub', true));
+
+DROP POLICY IF EXISTS jersey_usage_owner_policy ON jersey_generation_usage;
+CREATE POLICY jersey_usage_owner_policy ON jersey_generation_usage
+    USING (user_id = current_setting('request.jwt.claim.sub', true))
+    WITH CHECK (user_id = current_setting('request.jwt.claim.sub', true));

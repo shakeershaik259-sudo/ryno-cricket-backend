@@ -42,6 +42,9 @@ const INITIAL_DB = {
   paymentSessions: {},
   groundListings: {},
   groundBookings: {},
+  pushTokens: {},
+  jerseyDesigns: {},
+  jerseyDailyUsage: {},
 };
 
 class InningsDatabase {
@@ -1801,6 +1804,235 @@ class InningsDatabase {
     this.memory.groundBookings[bookingId] = updated;
     this.saveToFile();
     return updated;
+  }
+
+  // --- EXPO PUSH NOTIFICATION TOKENS ---
+  savePushToken(userId, token, platform = 'android') {
+    const cleanUser = String(userId || '').trim();
+    const cleanToken = String(token || '').trim();
+    if (!cleanUser || !cleanToken.startsWith('ExponentPushToken')) return null;
+    if (!this.memory.pushTokens) this.memory.pushTokens = {};
+    const entry = {
+      userId: cleanUser,
+      token: cleanToken,
+      platform: String(platform || 'android'),
+      updatedAt: new Date().toISOString(),
+    };
+    this.memory.pushTokens[cleanUser] = entry;
+    this.saveToFile();
+    return entry;
+  }
+
+  getPushToken(userId) {
+    if (!userId || !this.memory.pushTokens) return null;
+    return this.memory.pushTokens[userId] || null;
+  }
+
+  getAllPushTokens() {
+    if (!this.memory.pushTokens) return [];
+    return Object.values(this.memory.pushTokens);
+  }
+
+  // --- AI CRICKET JERSEY STUDIO DESIGNS & QUOTAS ---
+  _mapJerseyDesignRow(row) {
+    if (!row) return null;
+    const extra = row.extra_metadata && typeof row.extra_metadata === 'object' ? row.extra_metadata : {};
+    return {
+      id: row.id,
+      userId: row.user_id,
+      teamId: row.team_id || undefined,
+      teamName: row.team_name,
+      leagueName: row.league_name || undefined,
+      designName: row.design_name,
+      primaryColour: row.primary_colour,
+      secondaryColour: row.secondary_colour,
+      accentColour: row.accent_colour,
+      jerseyType: row.jersey_type,
+      collarType: row.collar_type,
+      sleeveType: row.sleeve_type,
+      patternType: row.pattern_type,
+      playerName: row.player_name || '',
+      playerNumber: row.player_number || '',
+      teamLogoUrl: row.team_logo_url || undefined,
+      sponsorLogoUrl: row.sponsor_logo_url || undefined,
+      frontPreviewUrl: row.front_preview_url || undefined,
+      backPreviewUrl: row.back_preview_url || undefined,
+      generationPrompt: row.generation_prompt || undefined,
+      modelIdentifier: row.model_identifier || 'innings-studio-concept-preview',
+      isFavourite: Boolean(row.is_favourite),
+      ...extra,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  getJerseyDesignsForUser(userId) {
+    if (!userId) return [];
+    const map = this.memory.jerseyDesigns || {};
+    return Object.values(map)
+      .filter((d) => d && d.userId === userId)
+      .sort((a, b) => (Date.parse(b.updatedAt || b.createdAt || '') || 0) - (Date.parse(a.updatedAt || a.createdAt || '') || 0));
+  }
+
+  getJerseyDesignById(designId) {
+    if (!designId || !this.memory.jerseyDesigns) return null;
+    return this.memory.jerseyDesigns[designId] || null;
+  }
+
+  saveJerseyDesign(design) {
+    if (!design?.id || !design?.userId || !design?.teamName) return null;
+    if (!this.memory.jerseyDesigns) this.memory.jerseyDesigns = {};
+    const nowIso = new Date().toISOString();
+    const existing = this.memory.jerseyDesigns[design.id] || {};
+    const entry = {
+      ...existing,
+      ...design,
+      id: String(design.id),
+      userId: String(design.userId),
+      teamName: String(design.teamName).trim(),
+      designName: String(design.designName || `${design.teamName} Kit`).trim(),
+      primaryColour: String(design.primaryColour || '#0B1B36'),
+      secondaryColour: String(design.secondaryColour || '#1E3A8A'),
+      accentColour: String(design.accentColour || '#D6A23A'),
+      jerseyType: String(design.jerseyType || 'SHORT_SLEEVE'),
+      collarType: String(design.collarType || 'ROUND_NECK'),
+      sleeveType: String(design.sleeveType || 'SHORT'),
+      patternType: String(design.patternType || 'MODERN'),
+      playerName: String(design.playerName || ''),
+      playerNumber: String(design.playerNumber || ''),
+      modelIdentifier: String(design.modelIdentifier || 'innings-studio-concept-preview'),
+      isFavourite: Boolean(design.isFavourite),
+      createdAt: existing.createdAt || design.createdAt || nowIso,
+      updatedAt: nowIso,
+    };
+
+    this.memory.jerseyDesigns[entry.id] = entry;
+    this.saveToFile();
+
+    const extraMetadata = {
+      nickname: entry.nickname || undefined,
+      stylePreset: entry.stylePreset || undefined,
+      referenceImageUrl: entry.referenceImageUrl || undefined,
+      referenceInstruction: entry.referenceInstruction || undefined,
+      designNotes: entry.designNotes || undefined,
+      aiGenerated: Boolean(entry.aiGenerated),
+      isVerifiedTeam: Boolean(entry.isVerifiedTeam),
+      aiDisclaimer: entry.aiDisclaimer || undefined,
+    };
+
+    if (this.pool) {
+      this.pool
+        .query(
+          `INSERT INTO jersey_designs (
+            id, user_id, team_id, team_name, league_name, design_name,
+            primary_colour, secondary_colour, accent_colour, jersey_type, collar_type,
+            sleeve_type, pattern_type, player_name, player_number, team_logo_url,
+            sponsor_logo_url, front_preview_url, back_preview_url, generation_prompt,
+            model_identifier, is_favourite, extra_metadata, created_at, updated_at
+          ) VALUES (
+            $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25
+          )
+          ON CONFLICT (id) DO UPDATE SET
+            team_id = EXCLUDED.team_id,
+            team_name = EXCLUDED.team_name,
+            league_name = EXCLUDED.league_name,
+            design_name = EXCLUDED.design_name,
+            primary_colour = EXCLUDED.primary_colour,
+            secondary_colour = EXCLUDED.secondary_colour,
+            accent_colour = EXCLUDED.accent_colour,
+            jersey_type = EXCLUDED.jersey_type,
+            collar_type = EXCLUDED.collar_type,
+            sleeve_type = EXCLUDED.sleeve_type,
+            pattern_type = EXCLUDED.pattern_type,
+            player_name = EXCLUDED.player_name,
+            player_number = EXCLUDED.player_number,
+            team_logo_url = EXCLUDED.team_logo_url,
+            sponsor_logo_url = EXCLUDED.sponsor_logo_url,
+            front_preview_url = EXCLUDED.front_preview_url,
+            back_preview_url = EXCLUDED.back_preview_url,
+            generation_prompt = EXCLUDED.generation_prompt,
+            model_identifier = EXCLUDED.model_identifier,
+            is_favourite = EXCLUDED.is_favourite,
+            extra_metadata = EXCLUDED.extra_metadata,
+            updated_at = CURRENT_TIMESTAMP`,
+          [
+            entry.id,
+            entry.userId,
+            entry.teamId || null,
+            entry.teamName,
+            entry.leagueName || null,
+            entry.designName,
+            entry.primaryColour,
+            entry.secondaryColour,
+            entry.accentColour,
+            entry.jerseyType,
+            entry.collarType,
+            entry.sleeveType,
+            entry.patternType,
+            entry.playerName,
+            entry.playerNumber,
+            entry.teamLogoUrl || null,
+            entry.sponsorLogoUrl || null,
+            entry.frontPreviewUrl || null,
+            entry.backPreviewUrl || null,
+            entry.generationPrompt || null,
+            entry.modelIdentifier,
+            entry.isFavourite,
+            JSON.stringify(extraMetadata),
+            entry.createdAt,
+            entry.updatedAt,
+          ]
+        )
+        .catch(() => {});
+    }
+
+    return entry;
+  }
+
+  deleteJerseyDesign(designId, userId) {
+    if (!designId || !this.memory.jerseyDesigns) return null;
+    const existing = this.memory.jerseyDesigns[designId];
+    if (!existing || existing.userId !== userId) return null;
+    delete this.memory.jerseyDesigns[designId];
+    this.saveToFile();
+    if (this.pool) {
+      this.pool
+        .query('DELETE FROM jersey_designs WHERE id = $1 AND user_id = $2', [designId, userId])
+        .catch(() => {});
+    }
+    return existing;
+  }
+
+  _todayDateKey() {
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  getJerseyDailyUsage(userId) {
+    const key = `${userId}::${this._todayDateKey()}`;
+    const map = this.memory.jerseyDailyUsage || {};
+    return { count: Number(map[key] || 0), date: this._todayDateKey() };
+  }
+
+  incrementJerseyDailyUsage(userId) {
+    const dateKey = this._todayDateKey();
+    const key = `${userId}::${dateKey}`;
+    if (!this.memory.jerseyDailyUsage) this.memory.jerseyDailyUsage = {};
+    const nextCount = Number(this.memory.jerseyDailyUsage[key] || 0) + 1;
+    this.memory.jerseyDailyUsage[key] = nextCount;
+    this.saveToFile();
+    if (this.pool) {
+      this.pool
+        .query(
+          `INSERT INTO jersey_generation_usage (user_id, usage_date, generation_count, updated_at)
+           VALUES ($1, $2, $3, CURRENT_TIMESTAMP)
+           ON CONFLICT (user_id, usage_date) DO UPDATE SET
+             generation_count = $3,
+             updated_at = CURRENT_TIMESTAMP`,
+          [userId, dateKey, nextCount]
+        )
+        .catch(() => {});
+    }
+    return nextCount;
   }
 }
 
