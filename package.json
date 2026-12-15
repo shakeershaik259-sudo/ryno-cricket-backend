@@ -1,20 +1,20 @@
 {
-  "name": "ryno-cricket-backend",
+  "name": "innings-cricket-backend",
   "version": "1.0.0",
-  "description": "Official Real-Time Backend & Database for RYNO Cricket Platform",
+  "description": "Official Real-Time Backend & Database for Innings Cricket Platform",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js"
   },
   "keywords": [
-    "ryno",
+    "innings",
     "cricket",
     "live-scoring",
     "spectator-broadcast",
     "realtime"
   ],
-  "author": "RYNO Cricket",
+  "author": "Innings Cricket",
   "license": "MIT",
   "dependencies": {
     "cors": "^2.8.5",
