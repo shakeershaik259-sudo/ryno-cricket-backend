@@ -252,8 +252,71 @@ function parseNaturalJerseyRequest(userPrompt = '', prevMeta = {}) {
                   ? 'GEOMETRIC'
                   : prevMeta.patternType || 'GEOMETRIC';
 
-  const numMatch = /(?:number|no\.?|#|నంబర్|నెంబర్|నం\.?|नंबर|संख्या)\s*(\d{1,3})\b/i.exec(raw);
-  const playerNumber = numMatch ? numMatch[1] : prevMeta.playerNumber || '';
+const SPOKEN_NUMBER_WORDS = {
+  zero: '0', one: '1', two: '2', three: '3', four: '4', five: '5',
+  six: '6', seven: '7', eight: '8', nine: '9', ten: '10',
+  eleven: '11', twelve: '12', thirteen: '13', fourteen: '14', fifteen: '15',
+  sixteen: '16', seventeen: '17', eighteen: '18', nineteen: '19', twenty: '20',
+  thirty: '30', forty: '40', fifty: '50', sixty: '60', seventy: '70',
+  eighty: '80', ninety: '90', fortyfive: '45', ninetytwo: '92',
+  'forty five': '45', 'forty-five': '45', 'thirty three': '33', 'thirty-three': '33',
+  'twenty three': '23', 'twenty-three': '23', 'ninety nine': '99', 'ninety-nine': '99',
+  'సెవెన్': '7', 'ఏడు': '7', 'పది': '10', 'పద్దెనిమిది': '18', 'నలభై ఐదు': '45',
+  'सात': '7', 'दस': '10', 'अठारह': '18', 'पैंतालीस': '45', 'तिरेपन': '53',
+  saat: '7', das: '10', atharah: '18', paintalis: '45',
+  okati: '1', rendu: '2', moodu: '3', nalugu: '4', aidu: '5', aaru: '6', edu: '7', enimidi: '8', tommidi: '9', padi: '10',
+};
+
+function extractSpokenNumber(raw) {
+  const digitMatch = /(?:number|no\.?|#|jersey\s+no\.?|నంబర్|నెంబర్|నం\.?|नंबर|संख्या)\s*(\d{1,3})\b/i.exec(raw);
+  if (digitMatch) return digitMatch[1];
+
+  const standaloneDigit = /\b(\d{1,2})\b/.exec(raw);
+  if (standaloneDigit && !/\b(?:20\d{2}|19\d{2})\b/.test(standaloneDigit[1])) {
+    return standaloneDigit[1];
+  }
+
+  const lower = String(raw || '').toLowerCase();
+  const multiWord = /(?:number|no\.?|నంబర్|నెంబర్|नंबर)\s+([a-z\u0900-\u097F\u0C00-\u0C7F]+(?:\s+[a-z\u0900-\u097F\u0C00-\u0C7F]+)?)/i.exec(raw);
+  if (multiWord) {
+    const candidate = multiWord[1].trim().toLowerCase();
+    if (SPOKEN_NUMBER_WORDS[candidate]) return SPOKEN_NUMBER_WORDS[candidate];
+    const singleToken = candidate.split(/\s+/)[0];
+    if (SPOKEN_NUMBER_WORDS[singleToken]) return SPOKEN_NUMBER_WORDS[singleToken];
+  }
+
+  for (const [word, digits] of Object.entries(SPOKEN_NUMBER_WORDS)) {
+    if (lower.includes(`number ${word}`) || lower.includes(`no ${word}`)) {
+      return digits;
+    }
+  }
+  return '';
+}
+
+function extractPlayerName(raw) {
+  const text = String(raw || '').trim();
+  const patterns = [
+    /(?:player\s*name|back\s*name|name\s*on\s*back|name\s+as|with\s+name)\s*[:\-]?\s*["']?([A-Za-z][A-Za-z.\s]{1,18})["']?/i,
+    /(?:పేరు|नाम)\s*[:\-]?\s*["']?([A-Za-z\u0900-\u097F\u0C00-\u0C7F]{2,18})["']?/i,
+    /["']([A-Z]{2,16})["']\s+(?:on\s+the\s+back|back|number)/i,
+  ];
+  for (const re of patterns) {
+    const m = re.exec(text);
+    if (m && m[1]) {
+      const cleaned = m[1]
+        .replace(/\b(?:and|with|number|no|jersey|on|back|for)\b.*$/i, '')
+        .trim();
+      if (cleaned.length >= 2 && cleaned.length <= 18) {
+        return cleaned.toUpperCase();
+      }
+    }
+  }
+  return '';
+}
+
+const numVal = extractSpokenNumber(raw);
+const playerNumber = numVal || prevMeta.playerNumber || '';
+const parsedPlayerName = extractPlayerName(raw) || prevMeta.playerName || '';
 
   return {
     teamName,
@@ -266,7 +329,7 @@ function parseNaturalJerseyRequest(userPrompt = '', prevMeta = {}) {
     collarType,
     patternType,
     playerNumber,
-    playerName: prevMeta.playerName || '',
+    playerName: parsedPlayerName,
     isVerifiedTeam: Boolean(matchedTeam),
   };
 }
@@ -354,6 +417,75 @@ function getAiConfig() {
  * Explicitly keeps letters, numbers, and official trademarked logos out of the AI bitmap
  * so editable SVG overlays handle accurate typography and authorized logos cleanly.
  */
+const HEX_COLOUR_NAMES = {
+  '#0B1B36': 'midnight navy blue',
+  '#0F3460': 'royal blue',
+  '#14569B': 'India azure blue',
+  '#1E3A8A': 'cobalt blue',
+  '#2563EB': 'vibrant electric blue',
+  '#0E213C': 'deep navy blue',
+  '#102C4E': 'ocean navy',
+  '#0C1A32': 'dark navy',
+  '#1D3B6C': 'sapphire blue',
+  '#F9B400': 'golden yellow',
+  '#E59800': 'amber gold',
+  '#EAB308': 'bright yellow',
+  '#FFD400': 'canary yellow',
+  '#D6A23A': 'metallic gold',
+  '#D4AF37': 'gold',
+  '#C8102E': 'crimson red',
+  '#B71C1C': 'deep scarlet red',
+  '#E11D48': 'cherry red',
+  '#DC2626': 'fiery red',
+  '#FF4D00': 'flame orange',
+  '#F97316': 'bright orange',
+  '#FF6600': 'tangerine orange',
+  '#111827': 'matte charcoal black',
+  '#0F172A': 'obsidian black',
+  '#18181B': 'jet black',
+  '#006A4E': 'emerald forest green',
+  '#007A4D': 'South Africa emerald green',
+  '#15803D': 'kelly green',
+  '#3B1E6D': 'royal purple',
+  '#4C1D95': 'violet purple',
+  '#DB2777': 'magenta pink',
+  '#EC4899': 'rose pink',
+  '#F4F6F9': 'crisp pure white',
+  '#FFFFFF': 'pure white',
+  '#CBD5E1': 'platinum silver grey',
+  '#94A3B8': 'steel silver',
+  '#0D9488': 'deep teal',
+  '#06B6D4': 'electric cyan',
+  '#5C1222': 'maroon burgundy',
+  '#1E7A4C': 'jade green',
+  '#126E4D': 'forest green',
+  '#D97706': 'rich saffron amber',
+};
+
+function hexToColourName(hex) {
+  const clean = String(hex || '').trim().toUpperCase();
+  if (!clean) return 'navy blue';
+  if (HEX_COLOUR_NAMES[clean]) return HEX_COLOUR_NAMES[clean];
+
+  const m = /^#([0-9A-F]{6})$/.exec(clean);
+  if (!m) return clean;
+  const r = parseInt(m[1].slice(0, 2), 16);
+  const g = parseInt(m[1].slice(2, 4), 16);
+  const b = parseInt(m[1].slice(4, 6), 16);
+
+  if (r > 220 && g > 220 && b > 220) return 'crisp white';
+  if (r < 42 && g < 42 && b < 48) return 'matte black';
+  if (r > 190 && g > 140 && b < 80) return 'golden yellow';
+  if (r > 190 && g > 75 && b < 70) return 'vibrant orange';
+  if (r > 165 && g < 75 && b < 75) return 'crimson red';
+  if (g > 130 && r < 90 && b < 110) return 'emerald green';
+  if (b > 130 && r < 95 && g < 130) return 'royal blue';
+  if (r > 165 && b > 120 && g < 110) return 'magenta pink';
+  if (r > 90 && b > 125 && g < 85) return 'royal purple';
+  if (b > 130 && g > 120 && r < 85) return 'teal cyan';
+  return `${clean} tone`;
+}
+
 function buildJerseyGenerationPrompt(input = {}) {
   const rawUserPrompt = String(input.userPrompt || '').trim();
   const parsed = rawUserPrompt
@@ -366,6 +498,9 @@ function buildJerseyGenerationPrompt(input = {}) {
   const primary = String(merged.primaryColour || '#0B1B36').trim();
   const secondary = String(merged.secondaryColour || '#1E3A8A').trim();
   const accent = String(merged.accentColour || '#D6A23A').trim();
+  const primaryName = hexToColourName(primary);
+  const secondaryName = hexToColourName(secondary);
+  const accentName = hexToColourName(accent);
   const sleeve = merged.sleeveType === 'FULL' ? 'full-sleeve' : 'short-sleeve';
   const collarMap = {
     POLO: 'classic polo collar with placket',
@@ -383,14 +518,16 @@ function buildJerseyGenerationPrompt(input = {}) {
 
   if (rawUserPrompt) {
     const hasNonLatin = /[^\x20-\x7E]/.test(rawUserPrompt);
-    const numClause = merged.playerNumber ? `Back jersey number ${merged.playerNumber}.` : '';
+    const numClause = merged.playerNumber ? `Back jersey shows crisp large number "${merged.playerNumber}".` : '';
+    const nameClause = merged.playerName ? `Upper back displays player surname "${merged.playerName}".` : '';
+    const refClause = input.hasReferenceImage ? 'Respect and adapt the uploaded reference layout & colour cues cleanly.' : '';
     return [
-      `High-resolution studio product photography of a cricket match jersey (front and back view mockup side by side).`,
-      hasNonLatin ? '' : `Designed from user description: "${rawUserPrompt.slice(0, 350)}".`,
-      `Team inspiration: ${teamLabel} ${leagueLabel}. Pattern: ${patternDesc}. Cut: ${sleeve}, ${collar}. ${numClause}`,
-      `Colour scheme: ${primary} primary, ${secondary} secondary, ${accent} accents, crisp athletic polyester dry-fit weave, sharp studio lighting on clean dark slate background.`,
-      input.hasReferenceImage ? 'Respect any uploaded reference style cues cleanly.' : '',
-      'Original fan-inspired sports concept, no watermarks or distorted gibberish text.',
+      `Ultra-clean commercial sports apparel product photograph of a pro cricket match jersey, symmetrical front view on left and back view on right side-by-side on a dark matte studio background.`,
+      hasNonLatin ? '' : `User creative vision: "${rawUserPrompt.slice(0, 350)}".`,
+      `Club/team theme: ${teamLabel} ${leagueLabel}. Pattern: ${patternDesc}. Cut: ${sleeve}, ${collar}. ${nameClause} ${numClause}`,
+      `Exact colours: ${primaryName} (${primary}) primary torso, ${secondaryName} (${secondary}) secondary side panels & sleeves, ${accentName} (${accent}) collar trim & piping. Breathable jacquard polyester athletic mesh texture, even rim studio lighting.`,
+      refClause,
+      'Original fan-inspired design, crisp clean embroidery, no watermarks, no deformed extra sleeves, no gibberish text.',
     ]
       .filter(Boolean)
       .join(' ');
@@ -399,7 +536,7 @@ function buildJerseyGenerationPrompt(input = {}) {
   return [
     `Original fan-inspired cricket jersey fabric pattern and front studio garment flat-lay mockup for "${teamLabel}" ${leagueLabel}.`,
     `Style: ${styleDesc}. Pattern: ${patternDesc}. Cut: ${sleeve}, ${collar}.`,
-    `Colour palette: primary ${primary}, secondary ${secondary}, accent trims ${accent}.`,
+    `Colour palette: primary ${primaryName} (${primary}), secondary ${secondaryName} (${secondary}), accent trims ${accentName} (${accent}).`,
     refInstruction,
     customNote ? `Additional direction: ${customNote}.` : '',
     'Professional studio lighting on neutral backdrop, ultra-crisp polyester dry-fit weave texture.',
@@ -796,10 +933,22 @@ async function understandJerseyPromptWithAi({
       isVerifiedTeam: fallbackMeta.isVerifiedTeam,
     };
 
+    const colorDirective = [
+      `${hexToColourName(extractedMeta.primaryColour)} (${extractedMeta.primaryColour}) primary`,
+      `${hexToColourName(extractedMeta.secondaryColour)} (${extractedMeta.secondaryColour}) secondary`,
+      `${hexToColourName(extractedMeta.accentColour)} (${extractedMeta.accentColour}) accent trim`,
+    ].join(', ');
+    const nameNumDirective = [
+      extractedMeta.playerName ? `upper back name "${extractedMeta.playerName}"` : '',
+      extractedMeta.playerNumber ? `large back number "${extractedMeta.playerNumber}"` : '',
+    ]
+      .filter(Boolean)
+      .join(' and ');
+
     const rawFlux = String(parsed.englishFluxPrompt || '').trim();
     const cleanFlux =
       rawFlux && !/[\u0C00-\u0C7F\u0900-\u097F]/.test(rawFlux)
-        ? `${rawFlux} High-resolution studio product photography (front and back view side by side) on clean dark slate background, breathable dry-fit athletic polyester weave, no watermarks.`
+        ? `${rawFlux} Exact palette: ${colorDirective}. ${nameNumDirective ? `Show ${nameNumDirective}.` : ''} Symmetrical studio product photograph showing front view on left and back view on right side-by-side on clean dark slate background, breathable dry-fit athletic polyester weave, no watermarks.`
         : null;
 
     const replyText = String(parsed.replyText || '').trim() || null;
@@ -986,6 +1135,8 @@ async function transcribeJerseyVoiceAudio({ audioDataUrl, language }) {
         body: JSON.stringify({
           audio: base64,
           task: 'transcribe',
+          initial_prompt:
+            'Innings Cricket Jersey Studio: CSK, RCB, MI, India, GT, KKR, SRH, RR, DC, PBKS, LSG, Australia, yellow, blue, red, black, gold, polo collar, V-neck, round neck, full sleeve, short sleeve, stripes, lightning, gradient, జెర్సీ, రంగు, ఫుల్ స్లీవ్, నంబర్, जर्सी, रंग, कॉलर, नंबर.',
           ...(langHint ? { language: langHint } : {}),
         }),
       });
