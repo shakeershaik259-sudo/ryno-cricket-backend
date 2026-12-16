@@ -7,42 +7,156 @@ const DEFAULT_DAILY_QUOTA = 10;
 
 const COLOUR_KEYWORDS = [
   ['royal blue', '#1D4ED8'],
+  ['రాయల్ బ్లూ', '#1D4ED8'],
+  ['रॉयल ब्लू', '#1D4ED8'],
   ['navy', '#0B1B36'],
+  ['నేవీ', '#0B1B36'],
+  ['నేవీ బ్లూ', '#0B1B36'],
+  ['नेवी', '#0B1B36'],
   ['black', '#111827'],
+  ['నలుపు', '#111827'],
+  ['నల్ల', '#111827'],
+  ['బ్లాక్', '#111827'],
+  ['nalupu', '#111827'],
+  ['काला', '#111827'],
+  ['काले', '#111827'],
+  ['काली', '#111827'],
+  ['ब्लैक', '#111827'],
+  ['kaala', '#111827'],
   ['gold', '#D6A23A'],
+  ['golden', '#D6A23A'],
+  ['బంగారు', '#D6A23A'],
+  ['గోల్డ్', '#D6A23A'],
+  ['గోల్డెన్', '#D6A23A'],
+  ['bangaaru', '#D6A23A'],
+  ['सुनहरा', '#D6A23A'],
+  ['सुनहरी', '#D6A23A'],
+  ['गोल्ड', '#D6A23A'],
+  ['गोल्डन', '#D6A23A'],
   ['yellow', '#FACC15'],
+  ['పసుపు', '#FACC15'],
+  ['ఎల్లో', '#FACC15'],
+  ['pasupu', '#FACC15'],
+  ['पीला', '#FACC15'],
+  ['पीले', '#FACC15'],
+  ['पीली', '#FACC15'],
+  ['peela', '#FACC15'],
   ['crimson', '#B91C1C'],
   ['red', '#DC2626'],
+  ['ఎరుపు', '#DC2626'],
+  ['రెడ్', '#DC2626'],
+  ['erupu', '#DC2626'],
+  ['लाल', '#DC2626'],
+  ['रेड', '#DC2626'],
+  ['laal', '#DC2626'],
   ['maroon', '#7F1D1D'],
   ['orange', '#EA580C'],
+  ['నారింజ', '#EA580C'],
+  ['ఆరెంజ్', '#EA580C'],
+  ['नारंगी', '#EA580C'],
+  ['ऑरेंज', '#EA580C'],
   ['saffron', '#F97316'],
+  ['కాషాయం', '#F97316'],
+  ['भगवा', '#F97316'],
+  ['केसरी', '#F97316'],
   ['emerald', '#15803D'],
   ['green', '#16A34A'],
+  ['ఆకుపచ్చ', '#16A34A'],
+  ['పచ్చ', '#16A34A'],
+  ['గ్రీన్', '#16A34A'],
+  ['akupacha', '#16A34A'],
+  ['हरा', '#16A34A'],
+  ['हरे', '#16A34A'],
+  ['हरी', '#16A34A'],
+  ['ग्रीन', '#16A34A'],
   ['neon', '#22C55E'],
+  ['నియాన్', '#22C55E'],
+  ['नियॉन', '#22C55E'],
   ['teal', '#0F766E'],
   ['sky', '#38BDF8'],
   ['blue', '#1D4ED8'],
+  ['నీలం', '#1D4ED8'],
+  ['నీలి', '#1D4ED8'],
+  ['బ్లూ', '#1D4ED8'],
+  ['neelam', '#1D4ED8'],
+  ['नीला', '#1D4ED8'],
+  ['नीले', '#1D4ED8'],
+  ['नीली', '#1D4ED8'],
+  ['ब्लू', '#1D4ED8'],
+  ['neela', '#1D4ED8'],
   ['purple', '#6D28D9'],
+  ['ఊదా', '#6D28D9'],
+  ['పర్పుల్', '#6D28D9'],
+  ['बैंगनी', '#6D28D9'],
+  ['पर्पल', '#6D28D9'],
   ['violet', '#7C3AED'],
   ['pink', '#EC4899'],
+  ['గులాబీ', '#EC4899'],
+  ['పింక్', '#EC4899'],
+  ['गुलाबी', '#EC4899'],
+  ['पिंक', '#EC4899'],
   ['white', '#FFFFFF'],
+  ['తెలుపు', '#FFFFFF'],
+  ['వైట్', '#FFFFFF'],
+  ['telupu', '#FFFFFF'],
+  ['सफेद', '#FFFFFF'],
+  ['सफ़ेद', '#FFFFFF'],
+  ['व्हाइट', '#FFFFFF'],
+  ['safed', '#FFFFFF'],
   ['silver', '#CBD5E1'],
+  ['సిల్వర్', '#CBD5E1'],
+  ['सिल्वर', '#CBD5E1'],
   ['grey', '#475569'],
+  ['gray', '#475569'],
+  ['బూడిద', '#475569'],
+  ['గ్రే', '#475569'],
+  ['ग्रे', '#475569'],
 ];
+
+const MULTILINGUAL_TEAM_TOKENS = {
+  'intl-india': ['ఇండియా', 'భారత్', 'టీమ్ ఇండియా', 'इंडिया', 'भारत', 'टीम इंडिया', 'bharat'],
+  'ipl-rcb': ['ఆర్సీబీ', 'ఆర్‌సీబీ', 'బెంగళూరు', 'రాయల్ ఛాలెంజర్స్', 'आरसीबी', 'बेंगलुरु', 'रॉयल चैलेंजर्स'],
+  'ipl-csk': ['చెన్నై', 'సిఎస్కే', 'సీఎస్కే', 'चेन्नई', 'सीएसके'],
+  'ipl-mi': ['ముంబై', 'ఎంఐ', 'मुंबई', 'एमआई'],
+  'ipl-srh': ['హైదరాబాద్', 'సన్‌రైజర్స్', 'एसआरएच', 'हैदराबाद', 'सनराइजर्स'],
+  'ipl-kkr': ['కోల్‌కతా', 'కేకేఆర్', 'कोलकाता', 'केकेआर'],
+  'ipl-rr': ['రాజస్థాన్', 'राजस्थान'],
+  'ipl-gt': ['గుజరాత్', 'गुजरात'],
+  'ipl-dc': ['ఢిల్లీ', 'दिल्ली'],
+  'ipl-pbks': ['పంజాబ్', 'पंजाब'],
+  'ipl-lsg': ['లక్నో', 'लखनऊ'],
+};
+
+function detectPromptLanguage(userPrompt = '', preferredLang = 'en') {
+  const raw = String(userPrompt || '').trim();
+  if (/[\u0C00-\u0C7F]/.test(raw)) return 'te';
+  if (/[\u0900-\u097F]/.test(raw)) return 'hi';
+
+  const lower = raw.toLowerCase();
+  if (/(nalupu|pasupu|erupu|neelam|telupu|bangaaru|kaavali|cheyandi|jersy|akupacha)/.test(lower)) {
+    return 'te';
+  }
+  if (/(kaala|peela|laal|neela|safed|hara|sona|chahiye|banao|karo)/.test(lower)) {
+    return 'hi';
+  }
+
+  return preferredLang === 'te' || preferredLang === 'hi' ? preferredLang : 'en';
+}
 
 function parseNaturalJerseyRequest(userPrompt = '', prevMeta = {}) {
   const raw = String(userPrompt || '').trim();
   const lower = raw.toLowerCase();
 
-  // Detect any recognized franchise / national team mentioned in the sentence
+  // Detect any recognized franchise / national team mentioned in English, Telugu, or Hindi
   let matchedTeam = null;
   for (const team of CRICKET_TEAM_CATALOG) {
-    const names = [team.name, team.shortName, ...(team.aliases || [])]
+    const extraAliases = MULTILINGUAL_TEAM_TOKENS[team.id] || [];
+    const names = [team.name, team.shortName, ...(team.aliases || []), ...extraAliases]
       .filter(Boolean)
       .map((n) => n.toLowerCase());
     if (
       names.some((token) => {
-        if (token.length <= 3) {
+        if (token.length <= 3 && /^[a-z0-9]+$/i.test(token)) {
           return new RegExp(`\\b${token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(lower);
         }
         return lower.includes(token);
@@ -78,38 +192,67 @@ function parseNaturalJerseyRequest(userPrompt = '', prevMeta = {}) {
   const accentColour =
     foundColours[2] || matchedTeam?.accentColour || prevMeta.accentColour || '#D6A23A';
 
-  const sleeveType =
-    lower.includes('full sleeve') || lower.includes('long sleeve')
-      ? 'FULL'
-      : lower.includes('short sleeve') || lower.includes('half sleeve')
-        ? 'SHORT'
-        : prevMeta.sleeveType || 'SHORT';
+  const isFullSleeve =
+    lower.includes('full sleeve') ||
+    lower.includes('long sleeve') ||
+    lower.includes('ఫుల్ స్లీవ్') ||
+    lower.includes('పొడవు చేతులు') ||
+    lower.includes('फुल स्लीव') ||
+    lower.includes('पूरी बाजू');
+  const isShortSleeve =
+    lower.includes('short sleeve') ||
+    lower.includes('half sleeve') ||
+    lower.includes('హాఫ్ స్లీవ్') ||
+    lower.includes('షార్ట్ స్లీవ్') ||
+    lower.includes('हाफ स्लीव') ||
+    lower.includes('आधी बाजू');
 
-  const collarType = lower.includes('polo')
+  const sleeveType = isFullSleeve ? 'FULL' : isShortSleeve ? 'SHORT' : prevMeta.sleeveType || 'SHORT';
+
+  const isPolo =
+    lower.includes('polo') ||
+    lower.includes('పోలో') ||
+    lower.includes('కాలర్') ||
+    lower.includes('पोलो') ||
+    lower.includes('कॉलर');
+  const isVNeck =
+    lower.includes('v-neck') ||
+    lower.includes('v neck') ||
+    lower.includes('వి నెక్') ||
+    lower.includes('वी नेक');
+  const isRoundNeck =
+    lower.includes('round neck') ||
+    lower.includes('crew') ||
+    lower.includes('రౌండ్ నెక్') ||
+    lower.includes('गोल गला') ||
+    lower.includes('राउंड नेक');
+
+  const collarType = isPolo
     ? 'POLO'
-    : lower.includes('v-neck') || lower.includes('v neck')
+    : isVNeck
       ? 'V_NECK'
-      : lower.includes('round neck') || lower.includes('crew')
+      : isRoundNeck
         ? 'ROUND_NECK'
         : prevMeta.collarType || 'ROUND_NECK';
 
-  const patternType = lower.includes('stripe')
-    ? 'STRIPES'
-    : lower.includes('lightning')
-      ? 'LIGHTNING'
-      : lower.includes('gradient')
-        ? 'GRADIENT'
-        : lower.includes('retro')
-          ? 'RETRO'
-          : lower.includes('minimal')
-            ? 'MINIMAL'
-            : lower.includes('abstract')
-              ? 'ABSTRACT'
-              : lower.includes('geometric')
-                ? 'GEOMETRIC'
-                : prevMeta.patternType || 'GEOMETRIC';
+  const patternType =
+    lower.includes('stripe') || lower.includes('గీతలు') || lower.includes('చారలు') || lower.includes('धारियां')
+      ? 'STRIPES'
+      : lower.includes('lightning') || lower.includes('మెరుపు') || lower.includes('बिजली')
+        ? 'LIGHTNING'
+        : lower.includes('gradient') || lower.includes('షేడ్') || lower.includes('ग्रेडिएंट')
+          ? 'GRADIENT'
+          : lower.includes('retro') || lower.includes('క్లాసిక్') || lower.includes('रेट्रो')
+            ? 'RETRO'
+            : lower.includes('minimal') || lower.includes('సింపుల్') || lower.includes('सिंपल')
+              ? 'MINIMAL'
+              : lower.includes('abstract')
+                ? 'ABSTRACT'
+                : lower.includes('geometric') || lower.includes('జామెట్రిక్') || lower.includes('ज्योमेट्रिक')
+                  ? 'GEOMETRIC'
+                  : prevMeta.patternType || 'GEOMETRIC';
 
-  const numMatch = /(?:number|no\.?|#)\s*(\d{1,3})\b/i.exec(raw);
+  const numMatch = /(?:number|no\.?|#|నంబర్|నెంబర్|నం\.?|नंबर|संख्या)\s*(\d{1,3})\b/i.exec(raw);
   const playerNumber = numMatch ? numMatch[1] : prevMeta.playerNumber || '';
 
   return {
@@ -239,9 +382,12 @@ function buildJerseyGenerationPrompt(input = {}) {
   const customNote = String(input.designNotes || '').trim().slice(0, 220);
 
   if (rawUserPrompt) {
+    const hasNonLatin = /[^\x20-\x7E]/.test(rawUserPrompt);
+    const numClause = merged.playerNumber ? `Back jersey number ${merged.playerNumber}.` : '';
     return [
-      `High-resolution studio product photography of a cricket match jersey (front and back view mockup side by side) designed from user description: "${rawUserPrompt.slice(0, 350)}".`,
-      `Team inspiration: ${teamLabel} ${leagueLabel}. Cut: ${sleeve}, ${collar}.`,
+      `High-resolution studio product photography of a cricket match jersey (front and back view mockup side by side).`,
+      hasNonLatin ? '' : `Designed from user description: "${rawUserPrompt.slice(0, 350)}".`,
+      `Team inspiration: ${teamLabel} ${leagueLabel}. Pattern: ${patternDesc}. Cut: ${sleeve}, ${collar}. ${numClause}`,
       `Colour scheme: ${primary} primary, ${secondary} secondary, ${accent} accents, crisp athletic polyester dry-fit weave, sharp studio lighting on clean dark slate background.`,
       input.hasReferenceImage ? 'Respect any uploaded reference style cues cleanly.' : '',
       'Original fan-inspired sports concept, no watermarks or distorted gibberish text.',
@@ -519,6 +665,50 @@ async function generateProviderImage({ cfg, prompt }) {
   }
 }
 
+function buildLocalizedJerseyReply(lang, meta, isOfflinePreview) {
+  const isFull = meta.sleeveType === 'FULL';
+  const sleeveMap = {
+    en: isFull ? 'full-sleeve' : 'short-sleeve',
+    te: isFull ? 'ఫుల్ స్లీవ్' : 'హాఫ్ స్లీవ్',
+    hi: isFull ? 'फुल स्लीव' : 'हाफ स्लीव',
+  };
+  const collarMap = {
+    POLO: { en: 'polo collar', te: 'పోలో కాలర్', hi: 'पोलो कॉलर' },
+    V_NECK: { en: 'V-neck collar', te: 'వి-నెక్ కాలర్', hi: 'वी-नेक कॉलर' },
+    ROUND_NECK: { en: 'round-neck collar', te: 'రౌండ్-నెక్ కాలర్', hi: 'राउंड-नेक कॉलर' },
+  };
+  const collarObj = collarMap[meta.collarType] || collarMap.ROUND_NECK;
+  const sleeveTxt = sleeveMap[lang] || sleeveMap.en;
+  const collarTxt = collarObj[lang] || collarObj.en;
+  const numTag = meta.playerNumber ? ` (#${meta.playerNumber})` : '';
+
+  if (lang === 'te') {
+    if (isOfflinePreview) {
+      return `${meta.teamName} కోసం ${sleeveTxt}, ${collarTxt} జెర్సీ ప్రివ్యూ${numTag} సిద్ధమైంది. ప్రత్యక్ష FLUX AI చిత్రాల కోసం సర్వర్ AI కీలను కనెక్ట్ చేయండి.`;
+    }
+    return `మీ ${meta.teamName}${numTag} ${sleeveTxt} ${collarTxt} జెర్సీ డిజైన్ సిద్ధంగా ఉంది (${meta.primaryColour} / ${meta.secondaryColour}, ${meta.accentColour} ట్రిమ్). ఏదైనా రంగు, స్లీవ్ లేదా ప్యాటర్న్ మార్చాలంటే చెప్పండి!`;
+  }
+
+  if (lang === 'hi') {
+    if (isOfflinePreview) {
+      return `आपके ${meta.teamName} के लिए ${sleeveTxt}, ${collarTxt} जर्सी प्रिव्यू${numTag} तैयार है। लाइव FLUX AI इमेज के लिए सर्वर AI कुंजी सेट करें।`;
+    }
+    return `आपकी ${meta.teamName}${numTag} ${sleeveTxt} ${collarTxt} जर्सी डिज़ाइन तैयार है (${meta.primaryColour} / ${meta.secondaryColour}, ${meta.accentColour} ट्रिम के साथ)। कोई भी रंग, स्लीव या पैटर्न बदलने के लिए बोलें या लिखें!`;
+  }
+
+  if (isOfflinePreview) {
+    return (
+      `Created a ${sleeveTxt}, ${collarTxt} concept preview for ${meta.teamName}${numTag}. ` +
+      `Add free Cloudflare Workers AI keys (CF_ACCOUNT_ID + CF_API_TOKEN) or HF_API_TOKEN in Render Environment Variables to generate photorealistic FLUX.1 Schnell jersey images.`
+    );
+  }
+  return (
+    `Here is your ${meta.teamName}${numTag} ${sleeveTxt} ${collarTxt} jersey concept (` +
+    `${meta.primaryColour} / ${meta.secondaryColour} with ${meta.accentColour} trim). ` +
+    `Ask me to tweak any colour, pattern, sleeves, or style anytime!`
+  );
+}
+
 /**
  * Generates an original jersey artwork asset on the backend, enforces per-user daily quota,
  * and stores any generated bitmap via jerseyStorageService.
@@ -526,6 +716,7 @@ async function generateProviderImage({ cfg, prompt }) {
 async function generateJerseyArtwork({ userId, designId, input, db }) {
   const cfg = getAiConfig();
   const usageBefore = db.getJerseyDailyUsage(userId);
+  const responseLang = detectPromptLanguage(input.userPrompt || '', input.language || 'en');
 
   if (usageBefore.count >= cfg.dailyQuota) {
     return {
@@ -557,13 +748,6 @@ async function generateJerseyArtwork({ userId, designId, input, db }) {
         isVerifiedTeam: false,
       };
   const prompt = buildJerseyGenerationPrompt(input);
-  const sleeveLabel = extractedMeta.sleeveType === 'FULL' ? 'full-sleeve' : 'short-sleeve';
-  const collarReadable =
-    extractedMeta.collarType === 'POLO'
-      ? 'polo collar'
-      : extractedMeta.collarType === 'V_NECK'
-        ? 'V-neck collar'
-        : 'round-neck collar';
 
   if (!cfg.isConfigured || typeof fetch !== 'function') {
     return {
@@ -573,9 +757,8 @@ async function generateJerseyArtwork({ userId, designId, input, db }) {
       modelIdentifier: 'innings-studio-concept-preview',
       prompt,
       extractedMeta,
-      replyText:
-        `Created a ${sleeveLabel}, ${collarReadable} concept preview for ${extractedMeta.teamName}. ` +
-        `Add free Cloudflare Workers AI keys (CF_ACCOUNT_ID + CF_API_TOKEN) or HF_API_TOKEN in Render Environment Variables to generate photorealistic FLUX.1 Schnell jersey images.`,
+      language: responseLang,
+      replyText: buildLocalizedJerseyReply(responseLang, extractedMeta, true),
       frontArtworkUrl: null,
       backArtworkUrl: null,
       disclaimer:
@@ -609,10 +792,8 @@ async function generateJerseyArtwork({ userId, designId, input, db }) {
       modelIdentifier: generated.modelUsed || cfg.modelIdentifier,
       prompt,
       extractedMeta,
-      replyText:
-        `Here is your ${extractedMeta.teamName} ${sleeveLabel} ${collarReadable} jersey concept (` +
-        `${extractedMeta.primaryColour} / ${extractedMeta.secondaryColour} with ${extractedMeta.accentColour} trim). ` +
-        `Ask me to tweak any colour, pattern, sleeves, or style anytime!`,
+      language: responseLang,
+      replyText: buildLocalizedJerseyReply(responseLang, extractedMeta, false),
       frontArtworkUrl: stored.success ? stored.url : null,
       backArtworkUrl: null,
       disclaimer:
@@ -638,11 +819,123 @@ async function generateJerseyArtwork({ userId, designId, input, db }) {
   }
 }
 
+async function transcribeJerseyVoiceAudio({ audioDataUrl, language }) {
+  const cfg = getAiConfig();
+  const raw = String(audioDataUrl || '').trim();
+  if (!raw) {
+    return { success: false, statusCode: 400, error: 'Audio recording is required.' };
+  }
+
+  let mimeType = 'audio/mp4';
+  let base64 = raw;
+  const match = /^data:([^;,]+);base64,(.+)$/i.exec(raw);
+  if (match) {
+    mimeType = match[1].trim().toLowerCase();
+    base64 = match[2].trim();
+  }
+
+  if (!base64 || base64.length > 5_500_000) {
+    return {
+      success: false,
+      statusCode: 400,
+      error: 'Voice clip is empty or too long. Please keep recordings under 30 seconds.',
+    };
+  }
+
+  const audioBuffer = Buffer.from(base64, 'base64');
+  if (!audioBuffer.length) {
+    return { success: false, statusCode: 400, error: 'Could not decode recorded audio.' };
+  }
+
+  const langHint = language === 'te' || language === 'hi' || language === 'en' ? language : undefined;
+
+  if (cfg.cfAccountId && cfg.cfApiToken) {
+    // Try whisper-large-v3-turbo with base64 JSON + language hint first (great for Telugu, Hindi & English)
+    const turboEndpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cfg.cfAccountId)}/ai/run/@cf/openai/whisper-large-v3-turbo`;
+    try {
+      const turboRes = await fetch(turboEndpoint, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${cfg.cfApiToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          audio: base64,
+          task: 'transcribe',
+          ...(langHint ? { language: langHint } : {}),
+        }),
+      });
+      if (turboRes.ok) {
+        const json = await turboRes.json();
+        const text = String(json?.result?.text || '').trim();
+        if (text) return { success: true, text, provider: '@cf/openai/whisper-large-v3-turbo' };
+      }
+    } catch {
+      // fall through to binary whisper endpoint below
+    }
+
+    const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cfg.cfAccountId)}/ai/run/@cf/openai/whisper`;
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cfg.cfApiToken}`,
+        'Content-Type': 'application/octet-stream',
+      },
+      body: audioBuffer,
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      return {
+        success: false,
+        statusCode: res.status >= 400 ? res.status : 502,
+        error: errText || 'Voice transcription failed.',
+      };
+    }
+
+    const json = await res.json();
+    const text = String(json?.result?.text || '').trim();
+    if (!text) {
+      return {
+        success: false,
+        statusCode: 422,
+        error: 'Could not hear clear speech. Please speak again closer to the mic.',
+      };
+    }
+    return { success: true, text, provider: '@cf/openai/whisper' };
+  }
+
+  if (cfg.apiKey) {
+    const endpoint = 'https://router.huggingface.co/hf-inference/models/openai/whisper-large-v3-turbo';
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cfg.apiKey}`,
+        'Content-Type': mimeType,
+      },
+      body: audioBuffer,
+    });
+    if (res.ok) {
+      const json = await res.json();
+      const text = String(json?.text || '').trim();
+      if (text) return { success: true, text, provider: 'huggingface-whisper' };
+    }
+  }
+
+  return {
+    success: false,
+    statusCode: 503,
+    error: 'Voice transcription requires Cloudflare Workers AI or HuggingFace configuration on the server.',
+  };
+}
+
 module.exports = {
   DEFAULT_MODEL,
   DEFAULT_DAILY_QUOTA,
   getAiConfig,
+  detectPromptLanguage,
   parseNaturalJerseyRequest,
   buildJerseyGenerationPrompt,
   generateJerseyArtwork,
+  transcribeJerseyVoiceAudio,
 };

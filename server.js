@@ -1195,6 +1195,17 @@ if (express) {
     return res.json(result);
   });
 
+  app.post('/api/jersey-studio/transcribe', async (req, res) => {
+    const session = requireJerseyUser(req, res);
+    if (!session) return;
+    const { audioDataUrl, language } = req.body || {};
+    const result = await jerseyAiService.transcribeJerseyVoiceAudio({ audioDataUrl, language });
+    if (!result.success) {
+      return res.status(result.statusCode || 500).json(result);
+    }
+    return res.json(result);
+  });
+
   app.get('/api/jersey-studio/designs', (req, res) => {
     const session = requireJerseyUser(req, res);
     if (!session) return;
