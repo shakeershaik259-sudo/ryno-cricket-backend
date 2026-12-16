@@ -709,6 +709,111 @@ function buildLocalizedJerseyReply(lang, meta, isOfflinePreview) {
   );
 }
 
+function sanitizeHexColour(val, fallback) {
+  const str = String(val || '').trim();
+  return /^#[0-9A-Fa-f]{6}$/.test(str) ? str.toUpperCase() : fallback;
+}
+
+async function understandJerseyPromptWithAi({
+  accountId,
+  apiToken,
+  userPrompt,
+  previousMeta,
+  fallbackMeta,
+  fallbackLang,
+  hasReferenceImage,
+}) {
+  if (!accountId || !apiToken || !userPrompt || typeof fetch !== 'function') {
+    return null;
+  }
+
+  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/@cf/meta/llama-3.1-8b-instruct`;
+  const systemMsg = [
+    'You are an expert cricket jersey designer AI inside Innings.',
+    'The user may write or speak in English, Telugu (Telugu script or Tenglish), Hindi (Devanagari or Hinglish), or mixed languages.',
+    'Extract all requested visual details (team inspiration, exact colours & HEX codes, stripes/patterns/motifs, shoulder/collar/cuff accents, sleeve length, collar type, jersey number, player name) and translate them into a detailed English studio photography prompt for FLUX.1 image generation.',
+    'Always preserve unchanged design attributes from previousMeta if this is a follow-up modification (like "make it full sleeve" or "change collar to polo" in any language).',
+    'Respond ONLY with a valid JSON object (no markdown fences) having these exact keys:',
+    '{"detectedLanguage":"en|te|hi","teamName":"string","leagueName":"string","primaryColour":"#RRGGBB","secondaryColour":"#RRGGBB","accentColour":"#RRGGBB","sleeveType":"SHORT|FULL","collarType":"ROUND_NECK|POLO|V_NECK","patternType":"GEOMETRIC|STRIPES|GRADIENT|LIGHTNING|MINIMAL|RETRO|ABSTRACT","playerName":"string","playerNumber":"string","englishFluxPrompt":"detailed English studio photography prompt showing front and back view of the exact cricket match jersey described by the user","replyText":"natural concise confirmation in detectedLanguage (Telugu script if te, Devanagari Hindi if hi, English if en)"}',
+  ].join(' ');
+
+  const userMsg = JSON.stringify({
+    userRequest: String(userPrompt).slice(0, 600),
+    previousDesign: previousMeta || null,
+    hasReferenceImage: Boolean(hasReferenceImage),
+    fallbackLanguageHint: fallbackLang,
+  });
+
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        messages: [
+          { role: 'system', content: systemMsg },
+          { role: 'user', content: userMsg },
+        ],
+        max_tokens: 450,
+        temperature: 0.2,
+      }),
+    });
+
+    if (!res.ok) return null;
+    const json = await res.json();
+    const rawText = String(json?.result?.response || '').trim();
+    const firstBrace = rawText.indexOf('{');
+    const lastBrace = rawText.lastIndexOf('}');
+    if (firstBrace < 0 || lastBrace <= firstBrace) return null;
+
+    const parsed = JSON.parse(rawText.slice(firstBrace, lastBrace + 1));
+    const lang = ['en', 'te', 'hi'].includes(parsed.detectedLanguage)
+      ? parsed.detectedLanguage
+      : fallbackLang;
+
+    const sleeve = parsed.sleeveType === 'FULL' ? 'FULL' : parsed.sleeveType === 'SHORT' ? 'SHORT' : fallbackMeta.sleeveType;
+    const collar = ['ROUND_NECK', 'POLO', 'V_NECK'].includes(parsed.collarType)
+      ? parsed.collarType
+      : fallbackMeta.collarType;
+    const pattern = ['GEOMETRIC', 'STRIPES', 'GRADIENT', 'LIGHTNING', 'MINIMAL', 'RETRO', 'ABSTRACT'].includes(parsed.patternType)
+      ? parsed.patternType
+      : fallbackMeta.patternType;
+
+    const extractedMeta = {
+      teamName: String(parsed.teamName || fallbackMeta.teamName).trim(),
+      leagueName: String(parsed.leagueName || fallbackMeta.leagueName || 'Custom Concept').trim(),
+      designName: `${String(parsed.teamName || fallbackMeta.teamName).trim()} Concept`,
+      primaryColour: sanitizeHexColour(parsed.primaryColour, fallbackMeta.primaryColour),
+      secondaryColour: sanitizeHexColour(parsed.secondaryColour, fallbackMeta.secondaryColour),
+      accentColour: sanitizeHexColour(parsed.accentColour, fallbackMeta.accentColour),
+      sleeveType: sleeve,
+      collarType: collar,
+      patternType: pattern,
+      playerName: String(parsed.playerName ?? fallbackMeta.playerName ?? '').trim().toUpperCase().slice(0, 14),
+      playerNumber: String(parsed.playerNumber ?? fallbackMeta.playerNumber ?? '').replace(/\D/g, '').slice(0, 3),
+      isVerifiedTeam: fallbackMeta.isVerifiedTeam,
+    };
+
+    const rawFlux = String(parsed.englishFluxPrompt || '').trim();
+    const cleanFlux =
+      rawFlux && !/[\u0C00-\u0C7F\u0900-\u097F]/.test(rawFlux)
+        ? `${rawFlux} High-resolution studio product photography (front and back view side by side) on clean dark slate background, breathable dry-fit athletic polyester weave, no watermarks.`
+        : null;
+
+    const replyText = String(parsed.replyText || '').trim() || null;
+    return {
+      language: lang,
+      extractedMeta,
+      prompt: cleanFlux,
+      replyText,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Generates an original jersey artwork asset on the backend, enforces per-user daily quota,
  * and stores any generated bitmap via jerseyStorageService.
@@ -716,7 +821,7 @@ function buildLocalizedJerseyReply(lang, meta, isOfflinePreview) {
 async function generateJerseyArtwork({ userId, designId, input, db }) {
   const cfg = getAiConfig();
   const usageBefore = db.getJerseyDailyUsage(userId);
-  const responseLang = detectPromptLanguage(input.userPrompt || '', input.language || 'en');
+  let responseLang = detectPromptLanguage(input.userPrompt || '', input.language || 'en');
 
   if (usageBefore.count >= cfg.dailyQuota) {
     return {
@@ -731,7 +836,7 @@ async function generateJerseyArtwork({ userId, designId, input, db }) {
     };
   }
 
-  const extractedMeta = input.userPrompt
+  let extractedMeta = input.userPrompt
     ? parseNaturalJerseyRequest(input.userPrompt, input.previousMeta || {})
     : {
         teamName: input.teamName || 'Cricket Club',
@@ -747,7 +852,26 @@ async function generateJerseyArtwork({ userId, designId, input, db }) {
         playerNumber: '',
         isVerifiedTeam: false,
       };
-  const prompt = buildJerseyGenerationPrompt(input);
+  let prompt = buildJerseyGenerationPrompt(input);
+  let aiReplyOverride = null;
+
+  if (cfg.isConfigured && input.userPrompt && cfg.cfAccountId && cfg.cfApiToken) {
+    const aiUnderstood = await understandJerseyPromptWithAi({
+      accountId: cfg.cfAccountId,
+      apiToken: cfg.cfApiToken,
+      userPrompt: input.userPrompt,
+      previousMeta: input.previousMeta,
+      fallbackMeta: extractedMeta,
+      fallbackLang: responseLang,
+      hasReferenceImage: Boolean(input.hasReferenceImage),
+    });
+    if (aiUnderstood) {
+      responseLang = aiUnderstood.language || responseLang;
+      extractedMeta = aiUnderstood.extractedMeta || extractedMeta;
+      if (aiUnderstood.prompt) prompt = aiUnderstood.prompt;
+      if (aiUnderstood.replyText) aiReplyOverride = aiUnderstood.replyText;
+    }
+  }
 
   if (!cfg.isConfigured || typeof fetch !== 'function') {
     return {
@@ -758,7 +882,7 @@ async function generateJerseyArtwork({ userId, designId, input, db }) {
       prompt,
       extractedMeta,
       language: responseLang,
-      replyText: buildLocalizedJerseyReply(responseLang, extractedMeta, true),
+      replyText: aiReplyOverride || buildLocalizedJerseyReply(responseLang, extractedMeta, true),
       frontArtworkUrl: null,
       backArtworkUrl: null,
       disclaimer:
@@ -793,7 +917,7 @@ async function generateJerseyArtwork({ userId, designId, input, db }) {
       prompt,
       extractedMeta,
       language: responseLang,
-      replyText: buildLocalizedJerseyReply(responseLang, extractedMeta, false),
+      replyText: aiReplyOverride || buildLocalizedJerseyReply(responseLang, extractedMeta, false),
       frontArtworkUrl: stored.success ? stored.url : null,
       backArtworkUrl: null,
       disclaimer:
@@ -850,7 +974,7 @@ async function transcribeJerseyVoiceAudio({ audioDataUrl, language }) {
   const langHint = language === 'te' || language === 'hi' || language === 'en' ? language : undefined;
 
   if (cfg.cfAccountId && cfg.cfApiToken) {
-    // Try whisper-large-v3-turbo with base64 JSON + language hint first (great for Telugu, Hindi & English)
+    // Try whisper-large-v3-turbo with base64 JSON. When language === 'auto' or omitted, Whisper auto-detects English, Telugu, or Hindi automatically!
     const turboEndpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cfg.cfAccountId)}/ai/run/@cf/openai/whisper-large-v3-turbo`;
     try {
       const turboRes = await fetch(turboEndpoint, {
@@ -868,7 +992,15 @@ async function transcribeJerseyVoiceAudio({ audioDataUrl, language }) {
       if (turboRes.ok) {
         const json = await turboRes.json();
         const text = String(json?.result?.text || '').trim();
-        if (text) return { success: true, text, provider: '@cf/openai/whisper-large-v3-turbo' };
+        if (text) {
+          const detectedLanguage = detectPromptLanguage(text, langHint || 'en');
+          return {
+            success: true,
+            text,
+            detectedLanguage,
+            provider: '@cf/openai/whisper-large-v3-turbo',
+          };
+        }
       }
     } catch {
       // fall through to binary whisper endpoint below
@@ -902,7 +1034,12 @@ async function transcribeJerseyVoiceAudio({ audioDataUrl, language }) {
         error: 'Could not hear clear speech. Please speak again closer to the mic.',
       };
     }
-    return { success: true, text, provider: '@cf/openai/whisper' };
+    return {
+      success: true,
+      text,
+      detectedLanguage: detectPromptLanguage(text, langHint || 'en'),
+      provider: '@cf/openai/whisper',
+    };
   }
 
   if (cfg.apiKey) {
