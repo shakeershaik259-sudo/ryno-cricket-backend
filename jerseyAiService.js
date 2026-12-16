@@ -159,17 +159,49 @@ const REFERENCE_MODE_LABELS = {
   CUSTOM_INSPIRED: 'create a fresh original concept inspired by the reference aesthetic',
 };
 
+const CLOUDFLARE_FLUX_MODEL = '@cf/black-forest-labs/flux-1-schnell';
+
 function getAiConfig() {
-  const provider = String(process.env.AI_IMAGE_PROVIDER || 'huggingface').trim().toLowerCase();
-  const modelIdentifier = String(process.env.AI_IMAGE_MODEL || DEFAULT_MODEL).trim();
-  const apiKey = String(process.env.HF_API_TOKEN || process.env.AI_IMAGE_API_KEY || '').trim();
+  const cfAccountId = String(process.env.CF_ACCOUNT_ID || process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
+  const cfApiToken = String(process.env.CF_API_TOKEN || process.env.CLOUDFLARE_API_TOKEN || '').trim();
+  const pollinationsKey = String(process.env.POLLINATIONS_API_KEY || '').trim();
+  const hfApiKey = String(process.env.HF_API_TOKEN || process.env.AI_IMAGE_API_KEY || '').trim();
+  const explicitProvider = String(process.env.AI_IMAGE_PROVIDER || '').trim().toLowerCase();
+
+  let provider = explicitProvider || 'huggingface';
+  if (!explicitProvider) {
+    if (cfAccountId && cfApiToken) {
+      provider = 'cloudflare';
+    } else if (pollinationsKey) {
+      provider = 'pollinations';
+    } else {
+      provider = 'huggingface';
+    }
+  }
+
+  const defaultModel =
+    provider === 'cloudflare'
+      ? CLOUDFLARE_FLUX_MODEL
+      : provider === 'pollinations'
+        ? 'pollinations/flux'
+        : DEFAULT_MODEL;
+  const modelIdentifier = String(process.env.AI_IMAGE_MODEL || defaultModel).trim();
   const dailyQuota = Math.max(1, Number(process.env.AI_DAILY_QUOTA) || DEFAULT_DAILY_QUOTA);
+
+  const isConfigured =
+    (provider === 'cloudflare' && Boolean(cfAccountId && cfApiToken)) ||
+    (provider === 'pollinations' && Boolean(pollinationsKey)) ||
+    Boolean(hfApiKey) ||
+    Boolean(cfAccountId && cfApiToken);
 
   return {
     provider,
     modelIdentifier,
-    apiKey,
-    isConfigured: Boolean(apiKey),
+    apiKey: hfApiKey,
+    cfAccountId,
+    cfApiToken,
+    pollinationsKey,
+    isConfigured,
     dailyQuota,
   };
 }
@@ -357,6 +389,136 @@ async function callHuggingFaceInference({ modelIdentifier, apiKey, prompt }) {
   throw lastError || new Error('AI image generation timed out while warming up the model. Please retry.');
 }
 
+async function callCloudflareWorkersAi({ accountId, apiToken, modelIdentifier, prompt }) {
+  const cfModel = modelIdentifier?.startsWith('@cf/') ? modelIdentifier : CLOUDFLARE_FLUX_MODEL;
+  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${cfModel}`;
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      prompt,
+      steps: 4,
+    }),
+  });
+
+  if (res.status === 429) {
+    const err = new Error('Cloudflare Workers AI daily limit reached. Please retry later.');
+    err.statusCode = 429;
+    throw err;
+  }
+
+  const contentType = String(res.headers?.get?.('content-type') || '').toLowerCase();
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    const err = new Error(errText || `Cloudflare AI failed with HTTP ${res.status}.`);
+    err.statusCode = res.status >= 400 ? res.status : 502;
+    throw err;
+  }
+
+  if (contentType.includes('application/json')) {
+    const json = await res.json();
+    const base64 = json?.result?.image;
+    if (!base64) {
+      const msg = json?.errors?.[0]?.message || 'Cloudflare AI did not return an image.';
+      const err = new Error(msg);
+      err.statusCode = 502;
+      throw err;
+    }
+    return {
+      buffer: Buffer.from(base64, 'base64'),
+      mimeType: 'image/jpeg',
+      modelUsed: cfModel,
+    };
+  }
+
+  const arr = await res.arrayBuffer();
+  return {
+    buffer: Buffer.from(arr),
+    mimeType: contentType.includes('png') ? 'image/png' : 'image/jpeg',
+    modelUsed: cfModel,
+  };
+}
+
+async function callPollinationsImage({ apiKey, prompt }) {
+  const encodedPrompt = encodeURIComponent(prompt.slice(0, 700));
+  const seed = Math.floor(Math.random() * 1000000);
+  const url = apiKey
+    ? `https://gen.pollinations.ai/image/${encodedPrompt}?model=flux&width=768&height=768&nologo=true&seed=${seed}`
+    : `https://image.pollinations.ai/prompt/${encodedPrompt}?width=768&height=768&nologo=true&seed=${seed}`;
+  const headers = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
+  const res = await fetch(url, { headers });
+  const contentType = String(res.headers?.get?.('content-type') || '').toLowerCase();
+  if (!res.ok || !contentType.startsWith('image/')) {
+    const errText = await res.text().catch(() => '');
+    const err = new Error(errText || `Pollinations AI failed with HTTP ${res.status}.`);
+    err.statusCode = res.status >= 400 ? res.status : 502;
+    throw err;
+  }
+  const arr = await res.arrayBuffer();
+  return {
+    buffer: Buffer.from(arr),
+    mimeType: contentType.includes('png') ? 'image/png' : contentType.includes('webp') ? 'image/webp' : 'image/jpeg',
+    modelUsed: 'pollinations/flux',
+  };
+}
+
+async function generateProviderImage({ cfg, prompt }) {
+  if (cfg.cfAccountId && cfg.cfApiToken && cfg.provider === 'cloudflare') {
+    return callCloudflareWorkersAi({
+      accountId: cfg.cfAccountId,
+      apiToken: cfg.cfApiToken,
+      modelIdentifier: cfg.modelIdentifier,
+      prompt,
+    });
+  }
+
+  if (cfg.pollinationsKey && cfg.provider === 'pollinations') {
+    return callPollinationsImage({
+      apiKey: cfg.pollinationsKey,
+      prompt,
+    });
+  }
+
+  try {
+    return await callHuggingFaceInference({
+      modelIdentifier: cfg.modelIdentifier,
+      apiKey: cfg.apiKey,
+      prompt,
+    });
+  } catch (hfErr) {
+    // If HuggingFace credits are exhausted (402), try free fallback only when credits/provider failed
+    if (hfErr?.statusCode === 402) {
+      if (cfg.cfAccountId && cfg.cfApiToken) {
+        return callCloudflareWorkersAi({
+          accountId: cfg.cfAccountId,
+          apiToken: cfg.cfApiToken,
+          modelIdentifier: CLOUDFLARE_FLUX_MODEL,
+          prompt,
+        });
+      }
+      if (cfg.pollinationsKey) {
+        return callPollinationsImage({
+          apiKey: cfg.pollinationsKey,
+          prompt,
+        });
+      }
+      try {
+        return await callPollinationsImage({ apiKey: '', prompt });
+      } catch {
+        const creditErr = new Error(
+          'HuggingFace monthly credits reached $0 (HTTP 402). Add free Cloudflare Workers AI keys (CF_ACCOUNT_ID & CF_API_TOKEN — 10,000 free neurons/day, no card needed) or POLLINATIONS_API_KEY in Render Environment Variables.'
+        );
+        creditErr.statusCode = 402;
+        throw creditErr;
+      }
+    }
+    throw hfErr;
+  }
+}
+
 /**
  * Generates an original jersey artwork asset on the backend, enforces per-user daily quota,
  * and stores any generated bitmap via jerseyStorageService.
@@ -413,11 +575,11 @@ async function generateJerseyArtwork({ userId, designId, input, db }) {
       extractedMeta,
       replyText:
         `Created a ${sleeveLabel}, ${collarReadable} concept preview for ${extractedMeta.teamName}. ` +
-        `Add HF_API_TOKEN in Render Environment Variables to generate photorealistic FLUX.1 Schnell jersey images.`,
+        `Add free Cloudflare Workers AI keys (CF_ACCOUNT_ID + CF_API_TOKEN) or HF_API_TOKEN in Render Environment Variables to generate photorealistic FLUX.1 Schnell jersey images.`,
       frontArtworkUrl: null,
       backArtworkUrl: null,
       disclaimer:
-        'Live FLUX.1 Schnell generation activates once HF_API_TOKEN is configured on the server.',
+        'Live FLUX.1 Schnell generation activates once Cloudflare Workers AI or HuggingFace keys are configured on the server.',
       quota: {
         usedToday: usageBefore.count,
         dailyLimit: cfg.dailyQuota,
@@ -427,9 +589,8 @@ async function generateJerseyArtwork({ userId, designId, input, db }) {
   }
 
   try {
-    const generated = await callHuggingFaceInference({
-      modelIdentifier: cfg.modelIdentifier,
-      apiKey: cfg.apiKey,
+    const generated = await generateProviderImage({
+      cfg,
       prompt,
     });
 
