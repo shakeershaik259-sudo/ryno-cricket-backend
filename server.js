@@ -85,10 +85,15 @@ if (express) {
   });
 
   app.get('/health', (req, res) => {
+    const payCfg = paymentService.getPaymentConfig();
+    const aiCfg = jerseyAiService.getAiConfig();
     res.json({
       status: 'ok',
       brand: 'Innings',
+      uptimeSeconds: Math.round(process.uptime()),
       postgresConnected: Boolean(db.pool),
+      razorpayEnabled: payCfg.razorpayEnabled,
+      aiProvider: aiCfg.provider,
       counts: {
         users: Object.keys(db.memory.users || {}).length,
         completedMatches: Object.keys(db.memory.completedMatches || {}).length,
@@ -1188,6 +1193,22 @@ if (express) {
       designId,
       input,
       db,
+    });
+    if (!result.success) {
+      return res.status(result.statusCode || 500).json(result);
+    }
+    return res.json(result);
+  });
+
+  app.post('/api/jersey-studio/generate-360', async (req, res) => {
+    const session = requireJerseyUser(req, res);
+    if (!session) return;
+    const { designId, imageUrl, meta } = req.body || {};
+    const result = await jerseyAiService.generateJersey360Views({
+      userId: session.playerId,
+      designId,
+      imageUrl,
+      meta,
     });
     if (!result.success) {
       return res.status(result.statusCode || 500).json(result);

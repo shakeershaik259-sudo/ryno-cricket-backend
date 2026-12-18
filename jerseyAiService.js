@@ -1,5 +1,6 @@
 /* global Buffer */
-const { uploadJerseyAsset } = require('./jerseyStorageService');
+const fs = require('fs');
+const { uploadJerseyAsset, resolveLocalAssetPath } = require('./jerseyStorageService');
 const { CRICKET_TEAM_CATALOG } = require('./jerseyTeamResolver');
 
 const DEFAULT_MODEL = 'black-forest-labs/FLUX.1-schnell';
@@ -365,6 +366,8 @@ const REFERENCE_MODE_LABELS = {
   CUSTOM_INSPIRED: 'create a fresh original concept inspired by the reference aesthetic',
 };
 
+const CLOUDFLARE_FLUX2_MODEL = '@cf/black-forest-labs/flux-2-dev';
+const CLOUDFLARE_LUCID_MODEL = '@cf/leonardo/lucid-origin';
 const CLOUDFLARE_FLUX_MODEL = '@cf/black-forest-labs/flux-1-schnell';
 
 function getAiConfig() {
@@ -387,7 +390,7 @@ function getAiConfig() {
 
   const defaultModel =
     provider === 'cloudflare'
-      ? CLOUDFLARE_FLUX_MODEL
+      ? CLOUDFLARE_FLUX2_MODEL
       : provider === 'pollinations'
         ? 'pollinations/flux'
         : DEFAULT_MODEL;
@@ -519,15 +522,17 @@ function buildJerseyGenerationPrompt(input = {}) {
   if (rawUserPrompt) {
     const hasNonLatin = /[^\x20-\x7E]/.test(rawUserPrompt);
     const numClause = merged.playerNumber ? `Back jersey shows crisp large number "${merged.playerNumber}".` : '';
-    const nameClause = merged.playerName ? `Upper back displays player surname "${merged.playerName}".` : '';
-    const refClause = input.hasReferenceImage ? 'Respect and adapt the uploaded reference layout & colour cues cleanly.' : '';
+    const nameClause = merged.playerName ? `Upper back displays bold player surname "${merged.playerName}".` : '';
+    const refClause = input.hasReferenceImage
+      ? 'Adapt and elevate the design cues, collar style, stripes, and panel blocking from input_image_0 cleanly.'
+      : '';
     return [
-      `Ultra-clean commercial sports apparel product photograph of a pro cricket match jersey, symmetrical front view on left and back view on right side-by-side on a dark matte studio background.`,
-      hasNonLatin ? '' : `User creative vision: "${rawUserPrompt.slice(0, 350)}".`,
-      `Club/team theme: ${teamLabel} ${leagueLabel}. Pattern: ${patternDesc}. Cut: ${sleeve}, ${collar}. ${nameClause} ${numClause}`,
-      `Exact colours: ${primaryName} (${primary}) primary torso, ${secondaryName} (${secondary}) secondary side panels & sleeves, ${accentName} (${accent}) collar trim & piping. Breathable jacquard polyester athletic mesh texture, even rim studio lighting.`,
+      `Flagship luxury pro cricket match-kit product photography: symmetrically arranged FRONT view on left half and BACK view on right half side-by-side on a dark matte obsidian studio background.`,
+      hasNonLatin ? '' : `Bespoke creative brief: "${rawUserPrompt.slice(0, 350)}".`,
+      `Identity: ${teamLabel} ${leagueLabel}. Textile artistry: custom sublimated ${patternDesc} integrated with sculpted raglan shoulder panels, breathable side-ribbed micro-mesh gussets, flat-lock contrast stitching, embroidered club crest on chest, ribbed cuff piping. Cut: ${sleeve}, ${collar}. ${nameClause} ${numClause}`,
+      `Palette precision: ${primaryName} (${primary}) primary fabric, ${secondaryName} (${secondary}) architectural panelling & sleeves, ${accentName} (${accent}) trim & piping. Studio rim lighting showcasing technical jacquard dry-fit knit weave.`,
       refClause,
-      'Original fan-inspired design, crisp clean embroidery, no watermarks, no deformed extra sleeves, no gibberish text.',
+      'Original unique high-fashion sportswear design, razor-sharp crisp fabric folds, no watermarks, no deformed sleeves, no gibberish text.',
     ]
       .filter(Boolean)
       .join(' ');
@@ -672,35 +677,54 @@ async function callHuggingFaceInference({ modelIdentifier, apiKey, prompt }) {
   throw lastError || new Error('AI image generation timed out while warming up the model. Please retry.');
 }
 
-async function callCloudflareWorkersAi({ accountId, apiToken, modelIdentifier, prompt }) {
-  const cfModel = modelIdentifier?.startsWith('@cf/') ? modelIdentifier : CLOUDFLARE_FLUX_MODEL;
-  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${cfModel}`;
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      prompt,
-      steps: 4,
-    }),
-  });
+async function resolveInputImageBuffer(rawImageUrl) {
+  const raw = String(rawImageUrl || '').trim();
+  if (!raw) return null;
 
-  if (res.status === 429) {
-    const err = new Error('Cloudflare Workers AI daily limit reached. Please retry later.');
-    err.statusCode = 429;
-    throw err;
+  const dataMatch = /^data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=]+)$/i.exec(raw);
+  if (dataMatch) {
+    const mimeType = dataMatch[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : dataMatch[1].toLowerCase();
+    return { buffer: Buffer.from(dataMatch[2], 'base64'), mimeType };
   }
 
+  if (raw.includes('/api/jersey-studio/assets/')) {
+    const parts = raw.split('/api/jersey-studio/assets/')[1]?.split('/');
+    if (parts && parts.length === 2) {
+      const localPath = resolveLocalAssetPath(parts[0], parts[1].split('?')[0]);
+      if (localPath && fs.existsSync(localPath)) {
+        const lower = localPath.toLowerCase();
+        const mimeType = lower.endsWith('.png')
+          ? 'image/png'
+          : lower.endsWith('.webp')
+            ? 'image/webp'
+            : 'image/jpeg';
+        return { buffer: fs.readFileSync(localPath), mimeType };
+      }
+    }
+  }
+
+  if (/^https?:\/\//i.test(raw) && typeof fetch === 'function') {
+    try {
+      const res = await fetch(raw);
+      if (res.ok) {
+        const ct = String(res.headers?.get?.('content-type') || 'image/jpeg').toLowerCase();
+        const arr = await res.arrayBuffer();
+        if (arr.byteLength > 0) {
+          return {
+            buffer: Buffer.from(arr),
+            mimeType: ct.includes('png') ? 'image/png' : ct.includes('webp') ? 'image/webp' : 'image/jpeg',
+          };
+        }
+      }
+    } catch {
+      // non-fatal; proceed without input image
+    }
+  }
+  return null;
+}
+
+async function parseCloudflareImageResponse(res, cfModel) {
   const contentType = String(res.headers?.get?.('content-type') || '').toLowerCase();
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    const err = new Error(errText || `Cloudflare AI failed with HTTP ${res.status}.`);
-    err.statusCode = res.status >= 400 ? res.status : 502;
-    throw err;
-  }
-
   if (contentType.includes('application/json')) {
     const json = await res.json();
     const base64 = json?.result?.image;
@@ -723,6 +747,107 @@ async function callCloudflareWorkersAi({ accountId, apiToken, modelIdentifier, p
     mimeType: contentType.includes('png') ? 'image/png' : 'image/jpeg',
     modelUsed: cfModel,
   };
+}
+
+async function callCloudflareWorkersAi({
+  accountId,
+  apiToken,
+  modelIdentifier,
+  prompt,
+  referenceImage,
+  width = 768,
+  height = 768,
+  steps,
+}) {
+  const primaryCf = modelIdentifier?.startsWith('@cf/') ? modelIdentifier : CLOUDFLARE_FLUX2_MODEL;
+  const candidateModels = Array.from(
+    new Set([primaryCf, CLOUDFLARE_FLUX2_MODEL, CLOUDFLARE_LUCID_MODEL, CLOUDFLARE_FLUX_MODEL])
+  );
+
+  let lastErr = null;
+  for (let i = 0; i < candidateModels.length; i++) {
+    const cfModel = candidateModels[i];
+    const hasMore = i < candidateModels.length - 1;
+    const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${cfModel}`;
+
+    let fetchOpts;
+    if (cfModel === CLOUDFLARE_FLUX2_MODEL) {
+      if (typeof FormData === 'undefined') {
+        continue;
+      }
+      const form = new FormData();
+      form.append('prompt', prompt);
+      form.append('steps', String(steps || 18));
+      form.append('width', String(width));
+      form.append('height', String(height));
+      if (referenceImage?.buffer && typeof Blob !== 'undefined') {
+        form.append(
+          'input_image_0',
+          new Blob([referenceImage.buffer], { type: referenceImage.mimeType || 'image/jpeg' }),
+          'reference.jpg'
+        );
+      }
+      fetchOpts = {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiToken}` },
+        body: form,
+      };
+    } else if (cfModel === CLOUDFLARE_LUCID_MODEL) {
+      fetchOpts = {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          prompt,
+          guidance: 5.5,
+          num_steps: steps || 24,
+          width,
+          height,
+        }),
+      };
+    } else {
+      fetchOpts = {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          prompt,
+          steps: 6,
+        }),
+      };
+    }
+
+    try {
+      const res = await fetch(endpoint, fetchOpts);
+      if (res.status === 429) {
+        const err = new Error('Cloudflare Workers AI daily limit reached. Please retry later.');
+        err.statusCode = 429;
+        lastErr = err;
+        if (hasMore) continue;
+        throw err;
+      }
+
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        const err = new Error(errText || `Cloudflare AI failed with HTTP ${res.status}.`);
+        err.statusCode = res.status >= 400 ? res.status : 502;
+        lastErr = err;
+        if (hasMore) continue;
+        throw err;
+      }
+
+      return await parseCloudflareImageResponse(res, cfModel);
+    } catch (err) {
+      lastErr = err;
+      if (!hasMore) throw err;
+    }
+  }
+
+  throw lastErr || new Error('Cloudflare AI generation failed.');
 }
 
 async function callPollinationsImage({ apiKey, prompt }) {
@@ -748,13 +873,17 @@ async function callPollinationsImage({ apiKey, prompt }) {
   };
 }
 
-async function generateProviderImage({ cfg, prompt }) {
+async function generateProviderImage({ cfg, prompt, referenceImage, width = 768, height = 768, steps }) {
   if (cfg.cfAccountId && cfg.cfApiToken && cfg.provider === 'cloudflare') {
     return callCloudflareWorkersAi({
       accountId: cfg.cfAccountId,
       apiToken: cfg.cfApiToken,
       modelIdentifier: cfg.modelIdentifier,
       prompt,
+      referenceImage,
+      width,
+      height,
+      steps,
     });
   }
 
@@ -778,8 +907,12 @@ async function generateProviderImage({ cfg, prompt }) {
         return callCloudflareWorkersAi({
           accountId: cfg.cfAccountId,
           apiToken: cfg.cfApiToken,
-          modelIdentifier: CLOUDFLARE_FLUX_MODEL,
+          modelIdentifier: CLOUDFLARE_FLUX2_MODEL,
           prompt,
+          referenceImage,
+          width,
+          height,
+          steps,
         });
       }
       if (cfg.pollinationsKey) {
@@ -866,12 +999,12 @@ async function understandJerseyPromptWithAi({
 
   const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/@cf/meta/llama-3.1-8b-instruct`;
   const systemMsg = [
-    'You are an expert cricket jersey designer AI inside Innings.',
+    'You are an elite international sportswear kit creative director inside Innings.',
     'The user may write or speak in English, Telugu (Telugu script or Tenglish), Hindi (Devanagari or Hinglish), or mixed languages.',
-    'Extract all requested visual details (team inspiration, exact colours & HEX codes, stripes/patterns/motifs, shoulder/collar/cuff accents, sleeve length, collar type, jersey number, player name) and translate them into a detailed English studio photography prompt for FLUX.1 image generation.',
+    'Transform their request into an original, designer-grade cricket jersey concept with bespoke sublimation details (custom geometric tessellations, raglan contrast shoulder yokes, flat-lock seams, ventilated underarm micro-mesh panels, woven collar piping, embroidered chest crest) rather than generic plain t-shirts.',
     'Always preserve unchanged design attributes from previousMeta if this is a follow-up modification (like "make it full sleeve" or "change collar to polo" in any language).',
     'Respond ONLY with a valid JSON object (no markdown fences) having these exact keys:',
-    '{"detectedLanguage":"en|te|hi","teamName":"string","leagueName":"string","primaryColour":"#RRGGBB","secondaryColour":"#RRGGBB","accentColour":"#RRGGBB","sleeveType":"SHORT|FULL","collarType":"ROUND_NECK|POLO|V_NECK","patternType":"GEOMETRIC|STRIPES|GRADIENT|LIGHTNING|MINIMAL|RETRO|ABSTRACT","playerName":"string","playerNumber":"string","englishFluxPrompt":"detailed English studio photography prompt showing front and back view of the exact cricket match jersey described by the user","replyText":"natural concise confirmation in detectedLanguage (Telugu script if te, Devanagari Hindi if hi, English if en)"}',
+    '{"detectedLanguage":"en|te|hi","teamName":"string","leagueName":"string","primaryColour":"#RRGGBB","secondaryColour":"#RRGGBB","accentColour":"#RRGGBB","sleeveType":"SHORT|FULL","collarType":"ROUND_NECK|POLO|V_NECK","patternType":"GEOMETRIC|STRIPES|GRADIENT|LIGHTNING|MINIMAL|RETRO|ABSTRACT","playerName":"string","playerNumber":"string","englishFluxPrompt":"detailed bespoke English sportswear product photography prompt showing symmetrical FRONT view on left and BACK view on right of the exact cricket match jersey","replyText":"natural concise confirmation in detectedLanguage (Telugu script if te, Devanagari Hindi if hi, English if en)"}',
   ].join(' ');
 
   const userMsg = JSON.stringify({
@@ -893,8 +1026,8 @@ async function understandJerseyPromptWithAi({
           { role: 'system', content: systemMsg },
           { role: 'user', content: userMsg },
         ],
-        max_tokens: 450,
-        temperature: 0.2,
+        max_tokens: 520,
+        temperature: 0.35,
       }),
     });
 
@@ -1045,9 +1178,14 @@ async function generateJerseyArtwork({ userId, designId, input, db }) {
   }
 
   try {
+    const referenceImage = input.referenceImageUrl
+      ? await resolveInputImageBuffer(input.referenceImageUrl)
+      : null;
+
     const generated = await generateProviderImage({
       cfg,
       prompt,
+      referenceImage,
     });
 
     const stored = await uploadJerseyAsset({
@@ -1088,6 +1226,88 @@ async function generateJerseyArtwork({ userId, designId, input, db }) {
         dailyLimit: cfg.dailyQuota,
         remainingToday: Math.max(0, cfg.dailyQuota - usageBefore.count),
       },
+    };
+  }
+}
+
+/**
+ * Generates matching Right-Side (90°) and Left-Side (270°) profile studio views conditioned
+ * directly on the generated Front|Back jersey image (`input_image_0`) for an exact 4-angle 360° turnaround.
+ */
+async function generateJersey360Views({ userId, designId, imageUrl, meta }) {
+  const cfg = getAiConfig();
+  if (!cfg.isConfigured || typeof fetch !== 'function') {
+    return {
+      success: false,
+      statusCode: 503,
+      error: 'AI 360° turnaround requires Cloudflare Workers AI or image provider keys on the server.',
+    };
+  }
+
+  const cleanImageUrl = String(imageUrl || '').trim();
+  if (!cleanImageUrl) {
+    return {
+      success: false,
+      statusCode: 400,
+      error: 'Source jersey imageUrl is required to generate 360° side angles.',
+    };
+  }
+
+  const primaryName = hexToColourName(meta?.primaryColour || '#0B1B36');
+  const secondaryName = hexToColourName(meta?.secondaryColour || '#1E3A8A');
+  const accentName = hexToColourName(meta?.accentColour || '#D6A23A');
+  const sleeveLabel = meta?.sleeveType === 'FULL' ? 'full-sleeve' : 'short-sleeve';
+  const collarLabel =
+    meta?.collarType === 'POLO'
+      ? 'polo collar'
+      : meta?.collarType === 'V_NECK'
+        ? 'V-neck collar'
+        : 'round-neck collar';
+
+  const sidePrompt = [
+    'Studio product photography 360-degree side turnaround of the EXACT SAME cricket match jersey shown in input_image_0, standing against the exact same dark matte obsidian studio background.',
+    'Symmetrical dual-side layout: left half shows the clean RIGHT-SIDE 90-degree profile view (showing the right shoulder seam, right sleeve cuff piping, breathable side mesh gusset, and side hem seam), and right half shows the clean LEFT-SIDE 270-degree profile view (showing the left shoulder, left sleeve cuff, and underarm side panel).',
+    `Preserve exact ${sleeveLabel} cut, ${collarLabel}, ${primaryName} / ${secondaryName} / ${accentName} colours, vertical/sublimated patterns, and fabric micro-mesh weave from input_image_0 seamlessly. No watermarks, no random distortion.`,
+  ].join(' ');
+
+  try {
+    const referenceImage = await resolveInputImageBuffer(cleanImageUrl);
+    const generated = await generateProviderImage({
+      cfg,
+      prompt: sidePrompt,
+      referenceImage,
+      width: 768,
+      height: 768,
+      steps: 14,
+    });
+
+    const stored = await uploadJerseyAsset({
+      userId,
+      designId: `${designId || `jd-${Date.now()}`}-side360`,
+      assetKind: 'back-ai',
+      rawBuffer: generated.buffer,
+      mimeType: generated.mimeType,
+    });
+
+    if (!stored.success || !stored.url) {
+      return {
+        success: false,
+        statusCode: 502,
+        error: stored.error || 'Could not store 360° side turnaround artwork.',
+      };
+    }
+
+    return {
+      success: true,
+      sideArtworkUrl: stored.url,
+      modelUsed: generated.modelUsed || cfg.modelIdentifier,
+      modelIdentifier: generated.modelUsed || cfg.modelIdentifier,
+    };
+  } catch (err) {
+    return {
+      success: false,
+      statusCode: err?.statusCode || 502,
+      error: err?.message || 'Could not generate 360° side views right now.',
     };
   }
 }
@@ -1220,10 +1440,14 @@ async function transcribeJerseyVoiceAudio({ audioDataUrl, language }) {
 module.exports = {
   DEFAULT_MODEL,
   DEFAULT_DAILY_QUOTA,
+  CLOUDFLARE_FLUX2_MODEL,
+  CLOUDFLARE_LUCID_MODEL,
+  CLOUDFLARE_FLUX_MODEL,
   getAiConfig,
   detectPromptLanguage,
   parseNaturalJerseyRequest,
   buildJerseyGenerationPrompt,
   generateJerseyArtwork,
+  generateJersey360Views,
   transcribeJerseyVoiceAudio,
 };
