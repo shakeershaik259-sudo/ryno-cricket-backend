@@ -234,7 +234,7 @@ function parseNaturalJerseyRequest(userPrompt = '', prevMeta = {}) {
       ? 'V_NECK'
       : isRoundNeck
         ? 'ROUND_NECK'
-        : prevMeta.collarType || 'ROUND_NECK';
+        : prevMeta.collarType || 'POLO';
 
   const patternType =
     lower.includes('stripe') || lower.includes('గీతలు') || lower.includes('చారలు') || lower.includes('धारियां')
@@ -489,6 +489,12 @@ function hexToColourName(hex) {
   return `${clean} tone`;
 }
 
+const CRICKET_SILHOUETTE_ANCHOR =
+  'Authentic IPL T20 and ICC ODI professional CRICKET JERSEY SHIRT ONLY (upper-body cricket shirt garment floating cleanly on invisible torso form with empty dark background below the curved shirt hem — strictly NO shorts, NO trousers, NO pants, NO skirts). Cricket apparel details: structured cricket shoulder yoke, breathable underarm micro-mesh gussets, athletic cricket chest sublimation panels, subtle generic cricket club crest (not a football shield). Strictly NOT a football or soccer jersey, no Nike swoosh, no Adidas three stripes.';
+
+const CRICKET_NEGATIVE_PROMPT =
+  'football jersey, soccer kit, football shorts, soccer shorts, shorts, pants, trousers, skirt, Nike swoosh, Adidas stripes, Puma logo, soccer ball, European football crest, mannequin head, blurry, watermark, deformed sleeves';
+
 function buildJerseyGenerationPrompt(input = {}) {
   const rawUserPrompt = String(input.userPrompt || '').trim();
   const parsed = rawUserPrompt
@@ -497,7 +503,7 @@ function buildJerseyGenerationPrompt(input = {}) {
   const merged = { ...parsed, ...input };
 
   const teamLabel = String(merged.teamName || 'Cricket Club').trim();
-  const leagueLabel = merged.leagueName ? `(${merged.leagueName} style inspiration)` : '';
+  const leagueLabel = merged.leagueName ? `(${merged.leagueName} cricket style inspiration)` : '';
   const primary = String(merged.primaryColour || '#0B1B36').trim();
   const secondary = String(merged.secondaryColour || '#1E3A8A').trim();
   const accent = String(merged.accentColour || '#D6A23A').trim();
@@ -506,11 +512,11 @@ function buildJerseyGenerationPrompt(input = {}) {
   const accentName = hexToColourName(accent);
   const sleeve = merged.sleeveType === 'FULL' ? 'full-sleeve' : 'short-sleeve';
   const collarMap = {
-    POLO: 'classic polo collar with placket',
-    ROUND_NECK: 'athletic crew round-neck collar',
-    V_NECK: 'sharp modern V-neck collar',
+    POLO: 'classic cricket polo collar with 2-button front placket',
+    ROUND_NECK: 'athletic cricket crew-neck ribbed collar',
+    V_NECK: 'modern T20 cricket V-neck / mandarin placket collar',
   };
-  const collar = collarMap[merged.collarType] || 'athletic sports collar';
+  const collar = collarMap[merged.collarType] || 'classic cricket polo collar with front placket';
   const styleDesc = STYLE_LABELS[merged.stylePreset] || STYLE_LABELS.MODERN;
   const patternDesc = PATTERN_LABELS[merged.patternType] || PATTERN_LABELS.GEOMETRIC;
   const refInstruction =
@@ -521,31 +527,31 @@ function buildJerseyGenerationPrompt(input = {}) {
 
   if (rawUserPrompt) {
     const hasNonLatin = /[^\x20-\x7E]/.test(rawUserPrompt);
-    const numClause = merged.playerNumber ? `Back jersey shows crisp large number "${merged.playerNumber}".` : '';
+    const numClause = merged.playerNumber ? `Back cricket jersey shows crisp large number "${merged.playerNumber}".` : '';
     const nameClause = merged.playerName ? `Upper back displays bold player surname "${merged.playerName}".` : '';
     const refClause = input.hasReferenceImage
-      ? 'Adapt and elevate the design cues, collar style, stripes, and panel blocking from input_image_0 cleanly.'
+      ? 'Adapt and elevate the design cues, collar style, stripes, and panel blocking from input_image_0 into a clean cricket shirt layout.'
       : '';
     return [
-      `Flagship luxury pro cricket match-kit product photography: symmetrically arranged FRONT view on left half and BACK view on right half side-by-side on a dark matte obsidian studio background.`,
+      'Luxury pro ICC/IPL T20 CRICKET JERSEY SHIRT product photography: symmetrically arranged cricket shirt FRONT view on left half and BACK view on right half side-by-side on a dark matte obsidian studio background.',
       hasNonLatin ? '' : `Bespoke creative brief: "${rawUserPrompt.slice(0, 350)}".`,
-      `Identity: ${teamLabel} ${leagueLabel}. Textile artistry: custom sublimated ${patternDesc} integrated with sculpted raglan shoulder panels, breathable side-ribbed micro-mesh gussets, flat-lock contrast stitching, embroidered club crest on chest, ribbed cuff piping. Cut: ${sleeve}, ${collar}. ${nameClause} ${numClause}`,
-      `Palette precision: ${primaryName} (${primary}) primary fabric, ${secondaryName} (${secondary}) architectural panelling & sleeves, ${accentName} (${accent}) trim & piping. Studio rim lighting showcasing technical jacquard dry-fit knit weave.`,
+      `Cricket Identity: ${teamLabel} ${leagueLabel}. ${CRICKET_SILHOUETTE_ANCHOR} Pattern: custom sublimated ${patternDesc}, flat-lock contrast stitching, ribbed sleeve cuff trim. Cut: ${sleeve}, ${collar}. ${nameClause} ${numClause}`,
+      `Palette precision: ${primaryName} (${primary}) primary cricket fabric, ${secondaryName} (${secondary}) architectural shoulder/side panelling & sleeves, ${accentName} (${accent}) collar & cuff piping. Studio rim lighting showcasing breathable dry-fit cricket mesh weave.`,
       refClause,
-      'Original unique high-fashion sportswear design, razor-sharp crisp fabric folds, no watermarks, no deformed sleeves, no gibberish text.',
+      'Original unique cricket sportswear shirt design, razor-sharp fabric folds, no watermarks, no deformed sleeves, no gibberish text.',
     ]
       .filter(Boolean)
       .join(' ');
   }
 
   return [
-    `Original fan-inspired cricket jersey fabric pattern and front studio garment flat-lay mockup for "${teamLabel}" ${leagueLabel}.`,
+    `Original fan-inspired ICC/IPL T20 CRICKET JERSEY SHIRT studio flat-lay mockup for "${teamLabel}" ${leagueLabel} (shirt top ONLY, no shorts, no football/soccer kit).`,
     `Style: ${styleDesc}. Pattern: ${patternDesc}. Cut: ${sleeve}, ${collar}.`,
     `Colour palette: primary ${primaryName} (${primary}), secondary ${secondaryName} (${secondary}), accent trims ${accentName} (${accent}).`,
     refInstruction,
     customNote ? `Additional direction: ${customNote}.` : '',
-    'Professional studio lighting on neutral backdrop, ultra-crisp polyester dry-fit weave texture.',
-    'Important: NO random text, NO letters, NO jersey numbers, NO trademarked brand marks or watermarks on chest or sleeves so custom typography overlays stay clean.',
+    'Professional studio lighting on neutral backdrop, breathable cricket dry-fit mesh weave texture.',
+    'Important: NO random text, NO letters, NO jersey numbers, NO football/soccer shorts or crests, NO trademarked brand marks or watermarks on chest or sleeves so custom typography overlays stay clean.',
   ]
     .filter(Boolean)
     .join(' ');
@@ -588,6 +594,7 @@ function buildInferenceCandidates(modelIdentifier) {
       parameters: {
         width: 768,
         height: 768,
+        negative_prompt: CRICKET_NEGATIVE_PROMPT,
       },
     }),
   });
@@ -801,6 +808,7 @@ async function callCloudflareWorkersAi({
         },
         body: JSON.stringify({
           prompt,
+          negative_prompt: CRICKET_NEGATIVE_PROMPT,
           guidance: 5.5,
           num_steps: steps || 24,
           width,
@@ -851,11 +859,12 @@ async function callCloudflareWorkersAi({
 }
 
 async function callPollinationsImage({ apiKey, prompt }) {
-  const encodedPrompt = encodeURIComponent(prompt.slice(0, 700));
+  const encodedPrompt = encodeURIComponent(prompt.slice(0, 900));
+  const encodedNeg = encodeURIComponent(CRICKET_NEGATIVE_PROMPT);
   const seed = Math.floor(Math.random() * 1000000);
   const url = apiKey
-    ? `https://gen.pollinations.ai/image/${encodedPrompt}?model=flux&width=768&height=768&nologo=true&seed=${seed}`
-    : `https://image.pollinations.ai/prompt/${encodedPrompt}?width=768&height=768&nologo=true&seed=${seed}`;
+    ? `https://gen.pollinations.ai/image/${encodedPrompt}?model=flux&width=768&height=768&nologo=true&seed=${seed}&negative_prompt=${encodedNeg}`
+    : `https://image.pollinations.ai/prompt/${encodedPrompt}?width=768&height=768&nologo=true&seed=${seed}&negative_prompt=${encodedNeg}`;
   const headers = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
   const res = await fetch(url, { headers });
   const contentType = String(res.headers?.get?.('content-type') || '').toLowerCase();
@@ -999,12 +1008,13 @@ async function understandJerseyPromptWithAi({
 
   const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/@cf/meta/llama-3.1-8b-instruct`;
   const systemMsg = [
-    'You are an elite international sportswear kit creative director inside Innings.',
+    'You are an elite IPL and ICC CRICKET jersey creative director inside Innings.',
     'The user may write or speak in English, Telugu (Telugu script or Tenglish), Hindi (Devanagari or Hinglish), or mixed languages.',
-    'Transform their request into an original, designer-grade cricket jersey concept with bespoke sublimation details (custom geometric tessellations, raglan contrast shoulder yokes, flat-lock seams, ventilated underarm micro-mesh panels, woven collar piping, embroidered chest crest) rather than generic plain t-shirts.',
-    'Always preserve unchanged design attributes from previousMeta if this is a follow-up modification (like "make it full sleeve" or "change collar to polo" in any language).',
+    'Transform their request into an original, designer-grade CRICKET JERSEY SHIRT ONLY (upper-body cricket shirt only — NEVER a football/soccer jersey, NEVER shorts or trousers, NEVER Nike/Adidas swooshes) with authentic cricket details: IPL/T20/ODI style polo or athletic mandarin cricket collar with front placket, raglan/shoulder yokes, underarm micro-mesh gussets, bold cricket chest/side sublimation artwork, and flat-lock contrast seams.',
+    'Default collarType to "POLO" unless the user explicitly asks for round-neck or V-neck.',
+    'Always preserve unchanged design attributes from previousMeta if this is a follow-up modification (like "make it full sleeve" or "change collar to round neck" in any language).',
     'Respond ONLY with a valid JSON object (no markdown fences) having these exact keys:',
-    '{"detectedLanguage":"en|te|hi","teamName":"string","leagueName":"string","primaryColour":"#RRGGBB","secondaryColour":"#RRGGBB","accentColour":"#RRGGBB","sleeveType":"SHORT|FULL","collarType":"ROUND_NECK|POLO|V_NECK","patternType":"GEOMETRIC|STRIPES|GRADIENT|LIGHTNING|MINIMAL|RETRO|ABSTRACT","playerName":"string","playerNumber":"string","englishFluxPrompt":"detailed bespoke English sportswear product photography prompt showing symmetrical FRONT view on left and BACK view on right of the exact cricket match jersey","replyText":"natural concise confirmation in detectedLanguage (Telugu script if te, Devanagari Hindi if hi, English if en)"}',
+    '{"detectedLanguage":"en|te|hi","teamName":"string","leagueName":"string","primaryColour":"#RRGGBB","secondaryColour":"#RRGGBB","accentColour":"#RRGGBB","sleeveType":"SHORT|FULL","collarType":"POLO|ROUND_NECK|V_NECK","patternType":"GEOMETRIC|STRIPES|GRADIENT|LIGHTNING|MINIMAL|RETRO|ABSTRACT","playerName":"string","playerNumber":"string","englishFluxPrompt":"detailed English product photography prompt for an IPL/ICC CRICKET JERSEY SHIRT ONLY (never football kit, no shorts, no Nike/Adidas logos) showing symmetrical FRONT view on left and BACK view on right","replyText":"natural concise confirmation in detectedLanguage (Telugu script if te, Devanagari Hindi if hi, English if en)"}',
   ].join(' ');
 
   const userMsg = JSON.stringify({
@@ -1081,7 +1091,7 @@ async function understandJerseyPromptWithAi({
     const rawFlux = String(parsed.englishFluxPrompt || '').trim();
     const cleanFlux =
       rawFlux && !/[\u0C00-\u0C7F\u0900-\u097F]/.test(rawFlux)
-        ? `${rawFlux} Exact palette: ${colorDirective}. ${nameNumDirective ? `Show ${nameNumDirective}.` : ''} Symmetrical studio product photograph showing front view on left and back view on right side-by-side on clean dark slate background, breathable dry-fit athletic polyester weave, no watermarks.`
+        ? `${rawFlux} ${CRICKET_SILHOUETTE_ANCHOR} Exact palette: ${colorDirective}. ${nameNumDirective ? `Show ${nameNumDirective}.` : ''} Symmetrical studio product photograph showing cricket shirt FRONT view on left and BACK view on right side-by-side on clean dark obsidian background, breathable dry-fit cricket mesh weave, no watermarks.`
         : null;
 
     const replyText = String(parsed.replyText || '').trim() || null;
@@ -1265,9 +1275,9 @@ async function generateJersey360Views({ userId, designId, imageUrl, meta }) {
         : 'round-neck collar';
 
   const sidePrompt = [
-    'Studio product photography 360-degree side turnaround of the EXACT SAME cricket match jersey shown in input_image_0, standing against the exact same dark matte obsidian studio background.',
-    'Symmetrical dual-side layout: left half shows the clean RIGHT-SIDE 90-degree profile view (showing the right shoulder seam, right sleeve cuff piping, breathable side mesh gusset, and side hem seam), and right half shows the clean LEFT-SIDE 270-degree profile view (showing the left shoulder, left sleeve cuff, and underarm side panel).',
-    `Preserve exact ${sleeveLabel} cut, ${collarLabel}, ${primaryName} / ${secondaryName} / ${accentName} colours, vertical/sublimated patterns, and fabric micro-mesh weave from input_image_0 seamlessly. No watermarks, no random distortion.`,
+    'Studio product photography 360-degree side turnaround of the EXACT SAME IPL/ICC T20 CRICKET JERSEY SHIRT TOP ONLY shown in input_image_0 (strictly upper-body cricket shirt only, NO shorts, NO trousers, NOT a football/soccer jersey), against the exact same dark matte obsidian studio background.',
+    'Symmetrical dual-side layout: left half shows the clean RIGHT-SIDE 90-degree profile view (showing the cricket shoulder yoke seam, sleeve cuff piping, breathable side mesh gusset, and curved cricket shirt hem), and right half shows the clean LEFT-SIDE 270-degree profile view (showing the left shoulder, sleeve cuff, and underarm cricket mesh panel).',
+    `Preserve exact ${sleeveLabel} cricket cut, ${collarLabel}, ${primaryName} / ${secondaryName} / ${accentName} colours, sublimated cricket patterns, and fabric micro-mesh weave from input_image_0 seamlessly. No football shorts, no brand swooshes, no watermarks, no random distortion.`,
   ].join(' ');
 
   try {
